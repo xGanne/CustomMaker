@@ -18,9 +18,8 @@ import { BORDA_POS, createFramingHistory, fitFraming, framingKey, rounded, type 
 import { decodeImage, fetchImage } from "../core/images";
 import { isNativeApp } from "../core/network";
 import { customFileNames } from "../core/names";
-import { encodePng } from "../core/png";
 import { createRaster, type Raster } from "../core/raster";
-import { renderInBackground } from "../core/render-client";
+import { encodeInBackground, renderInBackground } from "../core/render-client";
 import { rules, type BorderStyle } from "../core/rules";
 import { ImgChestAuthError, uploadCustoms } from "../core/imgchest";
 import { mudaeCommands, suggestTitle } from "../core/mudae";
@@ -648,7 +647,7 @@ async function buildAll(grid: HTMLElement): Promise<void> {
         rendered++;
       }
       const custom = applyBorder(cropped, state.style, state.color, borderMasks);
-      const png = new Blob([(await encodePng(custom)) as BlobPart], { type: "image/png" });
+      const png = new Blob([(await encodeInBackground(custom)) as BlobPart], { type: "image/png" });
       if (run !== generation) return;
       const file = { name: names[index], png };
       built.push(file);
