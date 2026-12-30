@@ -108,6 +108,8 @@ interface UploadState {
 }
 
 const root = document.getElementById("app") as HTMLElement;
+/** APK mais novo, sempre no mesmo endereço (.github/workflows/android.yml). */
+const APK_URL = "https://github.com/xGanne/CustomMaker/releases/download/android-teste/CustomMaker.apk";
 let masksPromise: Promise<BorderMasks> | null = null;
 
 /** Máscaras das bordas (arquivo do próprio app). Falhou: a próxima chamada tenta de novo. */
@@ -219,7 +221,7 @@ function resumeCard(saved: SessionData): HTMLElement {
   const { posts, photos, upload } = saved;
   const queries = [...new Set([...saved.origins.values()].filter(Boolean))];
   const from = queries.length > 1 ? ` de ${queries.length} buscas` : queries.length ? ` de ${queries[0]}` : "";
-  return h("section.resume", {},
+  return h("section.panel.resume", {},
     h("h2", {}, posts.length ? "Continuar de onde parou?" : "Da última vez"),
     posts.length
       ? h("p", {}, `${plural(posts.length, "imagem escolhida", "imagens escolhidas")}${from}.`)
@@ -464,7 +466,23 @@ function selectField(label: string, options: string[], value: string, onChange: 
   return h("label.field", {}, label, select);
 }
 
-function searchView(): HTMLElement {
+/** Botão que abre as fotos do aparelho e segue para Enquadrar. */
+function photoButton(primary: boolean): HTMLElement {
+  const input = h("input.file-input", {
+    type: "file", accept: "image/*", multiple: true,
+    onchange: () => {
+      state.photos = [...(input.files ?? [])];
+      if (state.photos.length) {
+        state.editIndex = 0;
+        navigate("enquadrar");
+      }
+    },
+  });
+  return h(primary ? "label.button.primary.wide" : "label.button.wide", {}, "Usar fotos do celular", input);
+}
+
+/** Busca no Danbooru: só no app Android (core/network.ts explica por quê). */
+function searchForm(): HTMLElement[] {
   const list = h("datalist", { id: "sugestoes" });
   const input = h("input", {
     type: "search", value: state.search.query, placeholder: "ex.: hatsune_miku", list: "sugestoes",
@@ -474,57 +492,61 @@ function searchView(): HTMLElement {
       onQueryInput(input, list);
     },
   });
-  const photoInput = h("input.file-input", {
-    type: "file", accept: "image/*", multiple: true,
-    onchange: () => {
-      state.photos = [...(photoInput.files ?? [])];
-      if (state.photos.length) {
-        state.editIndex = 0;
-        navigate("enquadrar");
-      }
-    },
-  });
   const recent = store.get<string[]>("recent", []);
+  const form = h("form.search", {
+    onsubmit: (event: Event) => {
+      event.preventDefault();
+      input.blur(); // fecha o teclado
+      void startSearch();
+    },
+  },
+  h("label.field.wide", {}, "Tags", input, list),
+  selectField("Classificação", Object.keys(rules.danbooru.ratingTags), state.search.rating, (v) => {
+    state.search.rating = v;
+  }),
+  selectField("Ordenar", Object.keys(rules.danbooru.sortTags), state.search.sort, (v) => {
+    state.search.sort = v;
+  }),
+  h("label.check", {}, h("input", {
+    type: "checkbox", checked: state.search.portraitOnly,
+    onchange: (event: Event) => {
+      state.search.portraitOnly = (event.target as HTMLInputElement).checked;
+    },
+  }), "Só imagens em pé (retrato)"),
+  h("button.button.primary.wide", { type: "submit" }, "Buscar"));
+  const chips = h("div.chips", {}, ...recent.map((query) => h("button.chip", {
+    type: "button",
+    onclick: () => {
+      state.search.query = query;
+      void startSearch();
+    },
+  }, query)));
+  return recent.length ? [form, chips] : [form];
+}
+
+/** No navegador a busca não funciona: em vez dela, o convite para o app. */
+function appInvite(): HTMLElement {
+  return h("section.panel", {},
+    h("h2", {}, "Busca no Danbooru"),
+    h("p", {}, "Procurar imagens pelo nome do personagem só funciona no app para Android."),
+    h("a.button.wide", { href: APK_URL }, "Baixar o app para Android"));
+}
+
+function searchView(): HTMLElement {
+  const native = isNativeApp();
   return h("section.view", {},
     h("header.home", {},
       h("h1", {}, "CustomMaker"),
       h("button.icon", { type: "button", "aria-label": "Configurações", onclick: () => navigate("config") }, "⚙")),
     h("header", {},
-      h("p.hint", {}, "Busque no Danbooru, escolha as imagens e gere as customs do Mudae.")),
+      h("p.hint", {}, native
+        ? "Busque no Danbooru, escolha as imagens e gere as customs do Mudae."
+        : "Escolha fotos, enquadre e gere as customs do Mudae.")),
     state.resume ? resumeCard(state.resume) : null,
     !state.resume && state.selected.size
       ? h("button.button.wide", { type: "button", onclick: () => navigate("escolhidas") }, `Ver escolhidas (${state.selected.size})`)
       : null,
-    h("form.search", {
-      onsubmit: (event: Event) => {
-        event.preventDefault();
-        input.blur(); // fecha o teclado
-        void startSearch();
-      },
-    },
-    h("label.field.wide", {}, "Tags", input, list),
-    selectField("Classificação", Object.keys(rules.danbooru.ratingTags), state.search.rating, (v) => {
-      state.search.rating = v;
-    }),
-    selectField("Ordenar", Object.keys(rules.danbooru.sortTags), state.search.sort, (v) => {
-      state.search.sort = v;
-    }),
-    h("label.check", {}, h("input", {
-      type: "checkbox", checked: state.search.portraitOnly,
-      onchange: (event: Event) => {
-        state.search.portraitOnly = (event.target as HTMLInputElement).checked;
-      },
-    }), "Só imagens em pé (retrato)"),
-    h("button.button.primary.wide", { type: "submit" }, "Buscar")),
-    recent.length ? h("div.chips", {}, ...recent.map((query) => h("button.chip", {
-      type: "button",
-      onclick: () => {
-        state.search.query = query;
-        void startSearch();
-      },
-    }, query))) : null,
-    h("div.or", {}, "ou"),
-    h("label.button.wide", {}, "Usar fotos do celular", photoInput));
+    ...(native ? [...searchForm(), h("div.or", {}, "ou"), photoButton(false)] : [photoButton(true), appInvite()]));
 }
 
 // ── Escolher ────────────────────────────────────────────────────────────
@@ -1191,17 +1213,19 @@ function configView(): HTMLElement {
             notice.show("Token apagado deste aparelho.");
           },
         }, "Esquecer token")),
-      h("label.field.wide", {}, "Tags que o ★ Auto evita", avoid),
-      h("p.hint", {}, "Pesam contra, não excluem. Questionável e explícito ficam sempre de fora. Vazio: não evita nenhuma."),
-      h("button.button", {
-        type: "button",
-        onclick: () => {
-          avoid.value = rules.scorer.defaultAvoidTags;
-          store.set("avoidTags", null);
-        },
-      }, "Voltar à lista padrão"),
-      h("label.field.wide", {}, "Resultados por página", pageSize),
-      h("p.hint", {}, "Mais resultados dão mais candidatos ao ★ Auto em uma página só.")));
+      // o resto é da busca, que só existe no app
+      ...(isNativeApp() ? [
+        h("label.field.wide", {}, "Tags que o ★ Auto evita", avoid),
+        h("p.hint", {}, "Pesam contra, não excluem. Questionável e explícito ficam sempre de fora. Vazio: não evita nenhuma."),
+        h("button.button", {
+          type: "button",
+          onclick: () => {
+            avoid.value = rules.scorer.defaultAvoidTags;
+            store.set("avoidTags", null);
+          },
+        }, "Voltar à lista padrão"),
+        h("label.field.wide", {}, "Resultados por página", pageSize),
+        h("p.hint", {}, "Mais resultados dão mais candidatos ao ★ Auto em uma página só.")] : [])));
 }
 
 // ── Montagem ────────────────────────────────────────────────────────────
@@ -1257,7 +1281,7 @@ export function startApp(): void {
   if (state.resume?.upload) state.upload = { ...state.resume.upload, running: null, progress: "" };
   const params = new URLSearchParams(location.search);
   // ?q=tags abre já buscando (links de busca); ?auto=N roda o ★ Auto em seguida
-  const query = params.get("q");
+  const query = isNativeApp() ? params.get("q") : null;
   render();
   if (query) {
     state.search.query = query;

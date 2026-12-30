@@ -118,3 +118,27 @@ describe("textos", () => {
     expect(aviso()).not.toContain("Gerar");
   });
 });
+
+describe("site no navegador", () => {
+  beforeEach(async () => {
+    celular.app = false;
+    await abrir();
+  });
+
+  it("oferece as fotos e o app, e não uma busca que não funciona", async () => {
+    expect($("input[type=search]")).toBeNull();
+    expect($(".button.primary input[type=file]")).toBeTruthy();
+    expect($<HTMLAnchorElement>("a.button")!.href).toMatch(/releases\/download\/android-teste\/CustomMaker\.apk$/);
+    await ir("config");
+    expect(texto()).toContain("Token do ImgChest");
+    expect(texto()).not.toContain("★ Auto");
+  });
+
+  it("link de busca (?q=) abre a tela inicial, sem erro", async () => {
+    history.replaceState(null, "", "?q=hatsune_miku#busca");
+    await abrir();
+    history.replaceState(null, "", location.pathname);
+    expect(celular.searchPosts).not.toHaveBeenCalled();
+    expect(aviso()).toBe("");
+  });
+});
