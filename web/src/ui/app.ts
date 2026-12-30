@@ -843,26 +843,50 @@ async function shareFiles(pngs: PngFile[]): Promise<void> {
   }
 }
 
-/** Cor, cor personalizada e estilo da borda (enquadrar e gerar). */
-function borderControls(onChange: () => void): HTMLElement[] {
-  const colorSelect = h("select", {
-    onchange: () => {
-      if (colorSelect.value !== "custom") state.color = colorSelect.value;
-      store.set("color", state.color);
-      onChange();
-    },
-  },
-  ...Object.entries(rules.colors).map(([name, hex]) => h("option", { value: hex, selected: hex === state.color }, name)),
-  h("option", { value: "custom", selected: !Object.values(rules.colors).includes(state.color) }, "Personalizada"));
-  const customColor = h("input", {
-    type: "color", value: state.color,
-    oninput: () => {
-      state.color = customColor.value;
-      colorSelect.value = "custom";
-      store.set("color", state.color);
-      onChange();
-    },
+/** Cores prontas, sem repetir a que tem dois nomes: [cor, nome]. */
+const PALETTE = [...Object.entries(rules.colors).reduce(
+  (names, [name, hex]) => names.set(hex, names.has(hex) ? `${names.get(hex)} / ${name}` : name),
+  new Map<string, string>(),
+)];
+
+/** Faixa de cores da borda: as prontas e, no fim, a personalizada. */
+function colorSwatches(onChange: () => void): HTMLElement {
+  const pick = (color: string) => {
+    state.color = color;
+    store.set("color", color);
+    mark();
+    onChange();
+  };
+  const presets = PALETTE.map(([hex, name]) => h("button.swatch", {
+    type: "button", "aria-label": name, title: name, style: `--swatch:${hex}`, dataset: { color: hex },
+    onclick: () => pick(hex),
+  }));
+  const customColor = h("input", { type: "color", "aria-label": "Cor personalizada", oninput: () => pick(customColor.value) });
+  const custom = h("label.swatch.any", { title: "Cor personalizada" }, customColor);
+  const mark = () => {
+    let known = false;
+    for (const preset of presets) {
+      const on = preset.dataset.color === state.color;
+      known ||= on;
+      preset.classList.toggle("on", on);
+      preset.setAttribute("aria-pressed", String(on));
+    }
+    custom.classList.toggle("on", !known);
+    custom.style.setProperty("--swatch", state.color);
+    customColor.value = state.color;
+  };
+  mark();
+  const row = h("div.swatches", { role: "group", "aria-label": "Cor da borda" }, ...presets, custom);
+  // a escolhida pode estar fora da parte visível da faixa
+  requestAnimationFrame(() => {
+    const on = row.querySelector<HTMLElement>(".on");
+    if (on) row.scrollLeft = on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
   });
+  return row;
+}
+
+/** Cor e estilo da borda (enquadrar e gerar). */
+function borderControls(onChange: () => void): HTMLElement[] {
   const styleSelect = h("select", {
     onchange: () => {
       state.style = styleSelect.value as BorderStyle;
@@ -871,8 +895,7 @@ function borderControls(onChange: () => void): HTMLElement[] {
     },
   }, ...Object.entries(rules.styles).map(([key, label]) => h("option", { value: key, selected: key === state.style }, label)));
   return [
-    h("label.field", {}, "Cor", colorSelect),
-    h("label.field", {}, "Personalizada", customColor),
+    colorSwatches(onChange),
     h("label.field", {}, "Estilo", styleSelect),
   ];
 }

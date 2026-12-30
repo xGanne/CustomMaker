@@ -187,3 +187,37 @@ describe("escolhidas de várias buscas", () => {
     expect($("input[type=search]")).toBeTruthy();
   });
 });
+
+describe("cores em bolinhas", () => {
+  const marcada = () => [...document.querySelectorAll(".swatch.on")].map((b) => b.getAttribute("aria-label"));
+  const seletor = () => $<HTMLInputElement>("input[type=color]")!;
+  beforeEach(async () => {
+    await buscar("hatsune_miku");
+    marcar(0);
+    await ir("enquadrar");
+  });
+
+  it("escolher marca só uma, e a personalizada acompanha", async () => {
+    expect(marcada()).toEqual(["Blue"]);
+    await tocar("Red");
+    expect(marcada()).toEqual(["Red"]);
+    expect($('[aria-label="Red"]')!.getAttribute("aria-pressed")).toBe("true");
+    expect(seletor().value).toBe("#f38ba8");
+    await ir("gerar");
+    expect(marcada()).toEqual(["Red"]);
+  });
+
+  it("cor personalizada marca a última bolinha", () => {
+    seletor().value = "#123456";
+    seletor().dispatchEvent(new Event("input"));
+    expect(document.querySelectorAll(".swatch.on")).toHaveLength(1);
+    expect($(".swatch.on input[type=color]")).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("custommaker:color")!)).toBe("#123456");
+  });
+
+  it("cores iguais com dois nomes viram uma bolinha só", () => {
+    const cores = [...document.querySelectorAll<HTMLElement>("button.swatch")].map((b) => b.dataset.color);
+    expect(new Set(cores).size).toBe(cores.length);
+    expect(achar("Green / Lime")).toBeDefined();
+  });
+});
