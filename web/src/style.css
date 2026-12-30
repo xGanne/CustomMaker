@@ -320,6 +320,76 @@ h1 {
   display: flex;
 }
 
+/* ── avisos ────────────────────────────────────────────────── */
+
+.notice {
+  position: fixed;
+  left: calc(10px + var(--safe-left));
+  right: calc(10px + var(--safe-right));
+  bottom: calc(10px + var(--safe-bottom));
+  z-index: 3;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 10px;
+  max-width: 928px;
+  margin: 0 auto;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.5);
+  font-size: 0.95rem;
+}
+
+.notice[hidden] {
+  display: none;
+}
+
+.notice.above-actions {
+  bottom: calc(79px + var(--safe-bottom)); /* altura do rodapé (69px) + folga */
+}
+
+.notice.error {
+  border-left-color: var(--danger);
+}
+
+/* celular em pé: texto e ✕ na primeira linha, botão embaixo */
+.notice .icon {
+  grid-row: 1;
+}
+
+.notice .button {
+  grid-area: 2 / 1;
+  justify-self: start;
+  margin-bottom: 4px;
+}
+
+@media (min-width: 600px) {
+  .notice {
+    grid-template-columns: 1fr auto auto;
+  }
+
+  .notice .button {
+    grid-area: 1 / 2;
+    margin: 0;
+  }
+
+  .notice .icon {
+    grid-column: 3;
+  }
+}
+
+.notice-text {
+  grid-area: 1 / 1;
+  min-width: 0;
+  max-height: 30vh;
+  padding: 8px 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
 /* ── enquadrar ─────────────────────────────────────────────── */
 
 .stage {
@@ -388,6 +458,7 @@ h1 {
 }
 
 .upload-result {
+  scroll-margin-top: calc(90px + var(--safe-top)); /* não parar embaixo da barra do topo */
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -455,6 +526,16 @@ h1 {
   aspect-ratio: 225 / 350;
   /* xadrez atrás: mostra onde a custom é transparente */
   background: repeating-conic-gradient(#313244 0 25%, #45475a 0 50%) 0 0 / 16px 16px;
+}
+
+/* mesma altura da custom pronta: a tela não cresce enquanto gera, e "voltar" acha o ponto da rolagem */
+.custom .waiting {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: 225px;
+  aspect-ratio: 225 / 350;
+  margin: 0 0 38px; /* o botão de baixo (32px) e o espaço até ele */
 }
 
 .custom a,

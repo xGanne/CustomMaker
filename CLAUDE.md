@@ -14,6 +14,7 @@ arquivos gerados à mão.
 - Python: sempre `.venv/Scripts/python.exe`.
 - Testes do desktop: `python scripts/test_changed.py` (só o que a mudança toca).
 - Testes do mobile, em `web/`: `npx vitest related --run <arquivos>`, `npm run typecheck`.
+  Entrar na pasta com `C:` maiúsculo (`cd /c/...`): com `c:` o Vitest falha com "failed to find the runner".
 - A suíte inteira do desktop roda no CI. Não rodar localmente: pesa na memória da máquina.
 
 ## Como trabalhar

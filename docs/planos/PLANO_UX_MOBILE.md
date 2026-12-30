@@ -11,7 +11,7 @@
 
 | Etapa | Tema | Itens | Esforço | Situação |
 |---|---|---|---|---|
-| M1 | Navegação e avisos | 1–3 | Pequeno | A fazer |
+| M1 | Navegação e avisos | 1–3 | Pequeno | Pronta (`efd779f`, `df6f19f`, `ed0e655`); falta conferir no celular |
 | M2 | Não perder o trabalho | 4–6 | Médio | A fazer |
 | M3 | Desempenho | 7–11 | Pequeno/Médio | A fazer |
 | M4 | Seleção e borda | 12–14 | Médio | A fazer |
