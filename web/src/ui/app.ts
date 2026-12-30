@@ -379,10 +379,21 @@ function searchView(): HTMLElement {
 
 // ── Escolher ────────────────────────────────────────────────────────────
 
+/** Mostra a seleção atual na tela Escolher aberta, sem recriar os cards (são até 200). */
+let showSelection: () => void = () => {};
+
 function toggle(post: Post): void {
   if (state.selected.has(post.id)) state.selected.delete(post.id);
   else state.selected.set(post.id, post);
-  render();
+  showSelection();
+  scheduleSave();
+}
+
+function markCard(card: HTMLElement, selected: boolean): void {
+  if (card.getAttribute("aria-pressed") === String(selected)) return;
+  card.setAttribute("aria-pressed", String(selected));
+  if (selected) card.append(h("span.tick", {}, "✓"));
+  else card.querySelector(".tick")?.remove();
 }
 
 async function runAuto(): Promise<void> {
@@ -444,14 +455,14 @@ async function runAuto(): Promise<void> {
 }
 
 function resultCard(post: Post, used: Set<number>): HTMLElement {
-  const selected = state.selected.has(post.id);
   const badge = RATING_BADGES[String(post.rating ?? "")];
-  return h("button.card", { type: "button", "aria-pressed": String(selected), onclick: () => toggle(post) },
+  const card = h("button.card", { type: "button", "aria-pressed": "false", onclick: () => toggle(post) },
     // no app Android o pedido da imagem é refeito pelo próprio app (DanbooruWebViewClient)
     h("img", { src: post.preview_file_url ?? "", alt: `#${post.id}`, loading: "lazy" }),
     badge ? h("span.badge", { style: `background:${badge[1]}` }, badge[0]) : null,
-    selected ? h("span.tick", {}, "✓") : null,
     used.has(post.id) ? h("span.used", {}, "já usada") : null);
+  markCard(card, state.selected.has(post.id));
+  return card;
 }
 
 function chooseView(): HTMLElement {
@@ -469,41 +480,52 @@ function chooseView(): HTMLElement {
   });
   const used = usedPosts();
   const label = state.search.query.trim() || state.tags;
+  const cards = state.posts.map((post) => resultCard(post, used));
+  const counter = h("span.hint", {});
+  const clearButton = h("button.button", {
+    type: "button",
+    onclick: () => {
+      state.selected.clear();
+      showSelection();
+      scheduleSave();
+    },
+  }, "Limpar");
+  const frameButton = h("button.button.primary.wide", {
+    type: "button",
+    onclick: () => {
+      state.photos = [];
+      state.editIndex = 0;
+      navigate("enquadrar");
+    },
+  });
+  showSelection = () => {
+    state.posts.forEach((post, i) => markCard(cards[i], state.selected.has(post.id)));
+    counter.textContent = `página ${state.page} · ${state.selected.size} escolhida(s)`;
+    clearButton.disabled = frameButton.disabled = !state.selected.size;
+    frameButton.textContent = `Enquadrar (${state.selected.size})`;
+  };
+  showSelection();
   return h("section.view", {},
     h("header.bar", {},
       h("button.icon", { type: "button", "aria-label": "Voltar", onclick: () => history.back() }, "←"),
-      h("div.title", {}, h("strong", {}, label), h("span.hint", {}, `página ${state.page} · ${state.selected.size} escolhida(s)`))),
+      h("div.title", {}, h("strong", {}, label), counter)),
     h("div.toolbar", {},
       h("label.auto", {}, "★ Auto", countInput),
       h(state.auto ? "button.button.danger" : "button.button.primary", {
         type: "button", disabled: state.loading || !state.posts.length,
         onclick: () => void runAuto(),
       }, state.auto ? "Cancelar" : "Escolher"),
-      h("button.button", {
-        type: "button", disabled: !state.selected.size,
-        onclick: () => {
-          state.selected.clear();
-          render();
-        },
-      }, "Limpar")),
+      clearButton),
     state.posts.length ? null : h("p.hint", { role: "status" }, state.loading ? "Buscando..." : state.emptyReason),
     !state.posts.length && !state.loading && state.searchFailed
       ? h("button.button", { type: "button", onclick: () => void runSearch(state.page) }, "Tentar de novo")
       : null,
-    h("div.grid", {}, ...state.posts.map((post) => resultCard(post, used))),
+    h("div.grid", {}, ...cards),
     h("nav.pager", {},
       h("button.button", { type: "button", disabled: state.loading || state.page <= 1, onclick: () => void runSearch(state.page - 1) }, "← Anterior"),
       h("span", {}, `pág. ${state.page}`),
       h("button.button", { type: "button", disabled: state.loading || state.posts.length < settings.pageSize, onclick: () => void runSearch(state.page + 1) }, "Próxima →")),
-    h("footer.actions", {},
-      h("button.button.primary.wide", {
-        type: "button", disabled: !state.selected.size,
-        onclick: () => {
-          state.photos = [];
-          state.editIndex = 0;
-          navigate("enquadrar");
-        },
-      }, `Enquadrar (${state.selected.size})`)));
+    h("footer.actions", {}, frameButton));
 }
 
 // ── Gerar ───────────────────────────────────────────────────────────────
