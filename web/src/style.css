@@ -320,6 +320,50 @@ h1 {
   display: flex;
 }
 
+/* ── avisos ────────────────────────────────────────────────── */
+
+.notice {
+  position: fixed;
+  left: calc(10px + var(--safe-left));
+  right: calc(10px + var(--safe-right));
+  bottom: calc(10px + var(--safe-bottom));
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  max-width: 928px;
+  margin: 0 auto;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.5);
+  font-size: 0.95rem;
+}
+
+.notice[hidden] {
+  display: none;
+}
+
+.notice.above-actions {
+  bottom: calc(79px + var(--safe-bottom)); /* altura do rodapé (69px) + folga */
+}
+
+.notice.error {
+  border-left-color: var(--danger);
+}
+
+.notice-text {
+  flex: 1 1 180px;
+  min-width: 0;
+  max-height: 30vh;
+  padding: 8px 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
 /* ── enquadrar ─────────────────────────────────────────────── */
 
 .stage {
@@ -388,6 +432,7 @@ h1 {
 }
 
 .upload-result {
+  scroll-margin-top: calc(90px + var(--safe-top)); /* não parar embaixo da barra do topo */
   display: flex;
   flex-direction: column;
   gap: 10px;

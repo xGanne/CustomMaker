@@ -28,6 +28,7 @@ import { markUsed, usedPosts } from "../core/used-posts";
 import { h, store } from "./dom";
 import { createEditor } from "./editor";
 import { copyText, handleBackButton, shareNative, type PngFile } from "./native";
+import { createNotice } from "./notice";
 import { createScrollMemory } from "./scroll";
 
 // preferências do aparelho (tela Configurações)
@@ -70,7 +71,8 @@ const state = {
   photos: [] as File[],
   style: store.get<BorderStyle>("style", rules.defaultStyle),
   color: store.get<string>("color", "#89b4fa"),
-  status: "",
+  /** por que a grade está vazia (nada encontrado, erro na busca) */
+  emptyReason: "",
   auto: null as AbortController | null,
   autoCount: store.get<number>("autoCount", 10),
   /** muda a cada busca nova: resultado (de busca ou Auto) de uma busca anterior é descartado */
@@ -88,6 +90,7 @@ interface UploadState {
   links: string[];
   errors: string[];
   running: AbortController | null;
+  progress: string;
 }
 
 const root = document.getElementById("app") as HTMLElement;
@@ -118,8 +121,11 @@ function navigate(view: View): void {
   else location.hash = view; // nova entrada no histórico: o "voltar" desfaz
 }
 
-function setStatus(text: string): void {
-  state.status = text;
+/** Avisos e progresso das ações, sempre à vista. */
+const notice = createNotice();
+
+/** Andamento da geração: linha no alto da tela Gerar, separada dos avisos. */
+function setBuildStatus(text: string): void {
   const line = document.getElementById("status");
   if (line) line.textContent = text;
 }
@@ -150,26 +156,31 @@ async function runSearch(page: number): Promise<void> {
   const controller = new AbortController();
   searchAbort = controller;
   state.loading = true;
-  state.status = `Buscando a página ${page}...`;
   render(); // desativa os botões de página enquanto carrega
+  // com a grade vazia, o "Buscando..." aparece no lugar dela
+  if (state.posts.length) notice.show(`Buscando a página ${page}...`, "progress");
+  let problem = "";
   try {
     const posts = await searchPosts(state.tags, page, settings.pageSize, controller.signal);
     if (controller.signal.aborted) return;
     if (!posts.length && page > 1) {
-      state.status = `A página ${page} não tem resultados — fim da busca.`;
+      problem = `A página ${page} não tem resultados — fim da busca.`;
       return;
     }
     state.page = page;
     state.posts = posts;
-    state.status = posts.length ? "" : "Nenhum resultado. Tente outras tags ou outra classificação.";
+    if (!posts.length) problem = "Nenhum resultado. Tente outras tags ou outra classificação.";
   } catch (error) {
     if (controller.signal.aborted) return; // trocada por outra busca
-    state.status = error instanceof DanbooruError ? error.message : `Erro na busca: ${(error as Error).message}`;
+    problem = error instanceof DanbooruError ? error.message : `Erro na busca: ${(error as Error).message}`;
   } finally {
     if (searchAbort === controller) {
       searchAbort = null;
       state.loading = false;
+      state.emptyReason = problem;
       render();
+      notice.clear("progress");
+      if (problem && state.posts.length && currentView() === "escolher") notice.show(problem, "error");
     }
   }
 }
@@ -177,7 +188,7 @@ async function runSearch(page: number): Promise<void> {
 async function startSearch(): Promise<void> {
   state.tags = buildTags(state.search);
   if (!state.search.query.trim()) {
-    setStatus("Digite ao menos uma tag (ex.: o nome do personagem).");
+    notice.show("Digite ao menos uma tag (ex.: o nome do personagem).", "error");
     return;
   }
   store.set("search", state.search);
@@ -255,8 +266,7 @@ function searchView(): HTMLElement {
       },
     }, query))) : null,
     h("div.or", {}, "ou"),
-    h("label.button.wide", {}, "Usar fotos do celular", photoInput),
-    h("p.hint#status", {}, state.status));
+    h("label.button.wide", {}, "Usar fotos do celular", photoInput));
 }
 
 // ── Escolher ────────────────────────────────────────────────────────────
@@ -278,6 +288,7 @@ async function runAuto(): Promise<void> {
   const searchId = state.searchId;
   state.auto = controller;
   render();
+  let outcome: [string, "info" | "error"] | null = null;
   try {
     const result = await autoSelect({
       count,
@@ -293,7 +304,7 @@ async function runAuto(): Promise<void> {
       avoidTags: parseAvoidTags(settings.avoidTags),
       signal,
       onProgress: (message) => {
-        if (searchId === state.searchId) setStatus(message);
+        if (searchId === state.searchId) notice.show(message, "progress");
       },
     });
     if (searchId !== state.searchId) return; // já é outra busca: descarta
@@ -309,14 +320,17 @@ async function runAuto(): Promise<void> {
       result.used ? `${result.used} já usada(s) antes, fora.` : "",
       result.posts.length && result.posts.length < count ? `Só ${result.posts.length} de ${count} pareceram bons.` : "",
     ];
-    state.status = parts.filter(Boolean).join(" ");
+    outcome = [parts.filter(Boolean).join(" "), "info"];
   } catch (error) {
     if (searchId !== state.searchId) return;
-    state.status = (error as Error).name === "AbortError" ? "Auto cancelado." : `Auto: ${(error as Error).message}`;
+    outcome = (error as Error).name === "AbortError"
+      ? ["Auto cancelado.", "info"]
+      : [`Auto: ${(error as Error).message}`, "error"];
   } finally {
     if (state.auto === controller) {
       state.auto = null;
       render();
+      if (outcome) notice.show(...outcome);
     }
   }
 }
@@ -364,7 +378,7 @@ function chooseView(): HTMLElement {
           render();
         },
       }, "Limpar")),
-    h("p.hint#status", {}, state.loading ? "Buscando..." : state.status),
+    state.posts.length ? null : h("p.hint", { role: "status" }, state.loading ? "Buscando..." : state.emptyReason),
     h("div.grid", {}, ...state.posts.map((post) => resultCard(post, used))),
     h("nav.pager", {},
       h("button.button", { type: "button", disabled: state.loading || state.page <= 1, onclick: () => void runSearch(state.page - 1) }, "← Anterior"),
@@ -477,14 +491,14 @@ async function buildAll(grid: HTMLElement): Promise<void> {
     if (run !== generation) return;
     const message = `Falhou: ${(error as Error).message}`;
     for (const card of grid.children) card.replaceChildren(h("p.hint", {}, message));
-    setStatus(`${message}. Toque em Voltar e entre de novo para tentar outra vez.`);
+    setBuildStatus(`${message}. Toque em Voltar e entre de novo para tentar outra vez.`);
     return;
   }
   let renderMs = 0;
   let rendered = 0;
   for (const [index, item] of list.entries()) {
     if (run !== generation) return; // trocou cor/estilo no meio: recomeçou
-    setStatus(`Gerando ${index + 1} de ${list.length}...`);
+    setBuildStatus(`Gerando ${index + 1} de ${list.length}...`);
     const card = grid.children[index] as HTMLElement;
     try {
       const fresh = crops.get(item.key)?.framing !== framingOf(item);
@@ -512,11 +526,14 @@ async function buildAll(grid: HTMLElement): Promise<void> {
     }
   }
   const timing = rendered ? ` Tempo médio por custom no aparelho: ${Math.round(renderMs / rendered)} ms (download + render).` : "";
-  setStatus(`${built.length} de ${list.length} custom(s) prontas.${timing}`);
+  setBuildStatus(`${built.length} de ${list.length} custom(s) prontas.${timing}`);
 }
 
 async function shareFiles(pngs: PngFile[]): Promise<void> {
-  if (!pngs.length) return;
+  if (!pngs.length) {
+    notice.show("Nenhuma custom pronta ainda.", "error");
+    return;
+  }
   if (isNativeApp()) {
     try {
       await shareNative(pngs);
@@ -524,7 +541,7 @@ async function shareFiles(pngs: PngFile[]): Promise<void> {
     } catch (error) {
       // fechar o menu sem escolher também cai aqui: só avisa se for outra coisa
       const message = (error as Error).message ?? "";
-      if (!/cancel/i.test(message)) setStatus(`Não foi possível compartilhar: ${message}`);
+      if (!/cancel/i.test(message)) notice.show(`Não foi possível compartilhar: ${message}`, "error");
     }
     return;
   }
@@ -597,9 +614,13 @@ function frameView(): HTMLElement {
     framing: state.framings.get(item.key) ?? null,
     overlay: createRaster(rules.border.width, rules.border.height),
     onChange: (framing) => state.framings.set(item.key, framing),
-    onError: setStatus,
+    onError: (message) => notice.show(message, "error"),
   });
-  const refreshOverlay = () => void masks().then((m) => editor.setOverlay(borderOverlay(m)));
+  const refreshOverlay = () => void masks()
+    .then((m) => editor.setOverlay(borderOverlay(m)))
+    .catch((error: Error) => {
+      if (editor.element.isConnected) notice.show(`A borda não apareceu: ${error.message}.`, "error");
+    });
   refreshOverlay();
   const go = (delta: number) => {
     state.editIndex += delta;
@@ -617,7 +638,6 @@ function frameView(): HTMLElement {
       h("button.button", { type: "button", disabled: state.editIndex <= 0, onclick: () => go(-1) }, "◀ Anterior"),
       h("span", {}, `${state.editIndex + 1}/${list.length}`),
       h("button.button", { type: "button", disabled: state.editIndex >= list.length - 1, onclick: () => go(1) }, "Próxima ▶")),
-    h("p.hint#status", {}, ""),
     h("footer.actions", {},
       h("button.button.primary.wide", { type: "button", onclick: () => navigate("gerar") }, `Gerar customs (${list.length})`)));
 }
@@ -652,39 +672,48 @@ function showUpload(scroll = false): void {
   if (scroll && upload && !upload.running) uploadUi.result.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-/** setStatus só se a tela de Gerar estiver aberta (o envio roda em segundo plano). */
-function uploadStatus(text: string): void {
-  if (currentView() === "gerar") setStatus(text);
+/** A tela aberta é a de Gerar destas imagens? (o envio continua fora dela) */
+function showingUpload(upload: UploadState): boolean {
+  return currentView() === "gerar" && upload.items === itemsKey();
+}
+
+function uploadProgress(upload: UploadState, text: string): void {
+  upload.progress = text;
+  if (showingUpload(upload)) notice.show(text, "progress");
 }
 
 async function sendToImgChest(title: string): Promise<void> {
   const controller = new AbortController();
-  const upload: UploadState = { items: itemsKey(), title, links: [], errors: [], running: controller };
+  const upload: UploadState = { items: itemsKey(), title, links: [], errors: [], running: controller, progress: "" };
   state.upload = upload;
   showUpload();
+  uploadProgress(upload, "Terminando de gerar as customs para enviar...");
+  let outcome: [string, "info" | "error"];
   try {
     await latestBuild(); // termina de gerar (a geração mais recente) antes de enviar
     const sending = [...built];
     const ids = postIdsOf(sending); // antes: uma geração nova no meio do envio limpa o mapa
     if (!sending.length) throw new Error("nenhuma custom pronta para enviar.");
-    uploadStatus(`Enviando ${sending.length} custom(s) ao ImgChest...`);
+    uploadProgress(upload, `Enviando ${sending.length} custom(s) ao ImgChest...`);
     const { links, errors } = await uploadCustoms(sending, title, settings.token, {
       signal: controller.signal,
-      onProgress: (done, total) => uploadStatus(`Enviando ao ImgChest: ${done} de ${total}...`),
+      onProgress: (done, total) => uploadProgress(upload, `Enviando ao ImgChest: ${done} de ${total}...`),
     });
     if (links.length) markUsed(ids);
     Object.assign(upload, { links, errors });
-    uploadStatus(controller.signal.aborted
-      ? "Envio cancelado."
-      : errors.length ? "Enviado com erros — veja abaixo." : "Pronto! Copie o comando e cole no Discord.");
+    outcome = controller.signal.aborted
+      ? ["Envio cancelado.", "info"]
+      : errors.length
+        ? ["O envio teve erros: veja o resultado no fim da tela.", "error"]
+        : ["Pronto! Copie o comando e cole no Discord.", "info"];
   } catch (error) {
     const message = error instanceof ImgChestAuthError ? error.message : `Falhou: ${(error as Error).message}`;
     upload.errors = [message];
-    uploadStatus(message);
-  } finally {
-    upload.running = null;
-    showUpload(true);
+    outcome = [message, "error"];
   }
+  upload.running = null;
+  showUpload(true);
+  if (showingUpload(upload)) notice.show(...outcome);
 }
 
 /** Resultado do envio: o comando $ai (em partes de até 2000 caracteres) com botão de copiar. */
@@ -734,16 +763,16 @@ function generateView(): HTMLElement {
       }
       const title = titleInput.value.trim();
       if (!title) {
-        setStatus("Digite o nome da custom (o mesmo nome do personagem no Mudae).");
+        notice.show("Digite o nome da custom (o mesmo nome do personagem no Mudae).", "error");
         titleInput.focus();
         return;
       }
       if (!settings.token) {
-        setStatus("Falta o token do ImgChest: abra as Configurações (⚙ na tela inicial).");
+        notice.show("Falta o token do ImgChest: abra as Configurações (⚙ na tela inicial).", "error");
         return;
       }
       if (state.upload?.running) {
-        setStatus("Ainda há um envio de outras imagens no ar: aguarde ele terminar.");
+        notice.show("Ainda há um envio de outras imagens no ar: aguarde ele terminar.", "error");
         return;
       }
       void sendToImgChest(title);
@@ -769,6 +798,7 @@ function generateView(): HTMLElement {
   queueMicrotask(() => {
     rebuild();
     showUpload(); // voltou para a tela: mostra o envio em andamento ou o último resultado
+    if (state.upload?.running && showingUpload(state.upload)) notice.show(state.upload.progress, "progress");
   });
   return view;
 }
@@ -805,7 +835,7 @@ function configView(): HTMLElement {
           onclick: () => {
             token.value = "";
             store.set("imgchestToken", "");
-            setStatus("Token apagado deste aparelho.");
+            notice.show("Token apagado deste aparelho.");
           },
         }, "Esquecer token")),
       h("label.field.wide", {}, "Tags que o ★ Auto evita", avoid),
@@ -818,8 +848,7 @@ function configView(): HTMLElement {
         },
       }, "Voltar à lista padrão"),
       h("label.field.wide", {}, "Resultados por página", pageSize),
-      h("p.hint", {}, "Mais resultados dão mais candidatos ao ★ Auto em uma página só."),
-      h("p.hint#status", {}, "")));
+      h("p.hint", {}, "Mais resultados dão mais candidatos ao ★ Auto em uma página só.")));
 }
 
 // ── Montagem ────────────────────────────────────────────────────────────
@@ -829,7 +858,7 @@ const scroll = createScrollMemory();
 function render(): void {
   if (["gerar", "enquadrar"].includes(currentView()) && !items().length) history.replaceState(null, "", "#busca");
   const view = currentView();
-  scroll.beforeRender();
+  if (scroll.beforeRender()) notice.clear(); // tela nova: o aviso era da anterior
   if (view !== "gerar") generation++; // saiu da tela: para de gerar
   const screens: Record<View, () => HTMLElement> = {
     busca: searchView,
@@ -839,18 +868,20 @@ function render(): void {
     config: configView,
   };
   root.replaceChildren(screens[view]());
+  notice.element.classList.toggle("above-actions", root.querySelector(".actions") !== null);
   // outra página ou outra busca é outro conteúdo, mesmo sem trocar de tela
   scroll.afterRender(view === "escolher" ? `escolher:${state.searchId}:${state.page}` : view);
 }
 
 export function startApp(): void {
+  root.after(notice.element);
   window.addEventListener("hashchange", render);
-  // erro não tratado em qualquer tela: aparece na linha de status (no celular não há console)
+  // erro não tratado em qualquer tela: aparece na faixa de avisos (no celular não há console)
   window.addEventListener("unhandledrejection", (event) => {
     const reason = event.reason as Error | undefined;
-    if (reason?.name !== "AbortError") setStatus(`Erro inesperado: ${reason?.message ?? String(event.reason)}`);
+    if (reason?.name !== "AbortError") notice.show(`Erro inesperado: ${reason?.message ?? String(event.reason)}`, "error");
   });
-  window.addEventListener("error", (event) => setStatus(`Erro inesperado: ${event.message}`));
+  window.addEventListener("error", (event) => notice.show(`Erro inesperado: ${event.message}`, "error"));
   if (isNativeApp()) handleBackButton();
   const params = new URLSearchParams(location.search);
   // ?q=tags abre já buscando (links de busca); ?auto=N roda o ★ Auto em seguida

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** Rolagem entre telas, com o app inteiro montado (rede simulada). */
+/** Rolagem, avisos e o caminho até o token, com o app inteiro montado (rede simulada). */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Post } from "../src/core/danbooru";
@@ -16,6 +16,7 @@ const posts = (page: number) =>
   Array.from({ length: 40 }, (_, i) => ({ id: page * 1000 + i, rating: "g", preview_file_url: "" }) as unknown as Post);
 const pausa = () => new Promise((resolve) => setTimeout(resolve, 20));
 const $ = <T extends HTMLElement>(css: string) => document.querySelector<T>(css);
+const aviso = () => $("#aviso:not([hidden])")?.textContent ?? "";
 
 function botao(texto: string | RegExp): HTMLButtonElement {
   const achado = [...document.querySelectorAll("button")].find((b) =>
@@ -50,6 +51,13 @@ async function abrirResultados(): Promise<void> {
   await avancar("Buscar");
 }
 
+async function abrirGerar(): Promise<void> {
+  await abrirResultados();
+  $(".card")!.click();
+  await avancar(/^Enquadrar/);
+  await avancar(/^Gerar/);
+}
+
 /** Cada teste monta um app novo: os ouvintes do anterior saem, senão ele também reagiria. */
 const ouvintes: [string, EventListener][] = [];
 const ouvir = window.addEventListener.bind(window);
@@ -68,7 +76,7 @@ beforeEach(async () => {
   window.scrollTo(0, 0);
   rede.searchPosts.mockReset().mockImplementation((_tags: string, page: number) => Promise.resolve(posts(page)));
   rede.uploadCustoms.mockReset();
-  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  vi.stubGlobal("fetch", () => Promise.reject(new Error("sem internet")));
   const { startApp } = await import("../src/ui/app");
   startApp();
 });
@@ -102,5 +110,52 @@ describe("rolagem", () => {
     await voltar();
     expect($(".grid")).toBeTruthy();
     expect(window.scrollY).toBe(700);
+  });
+});
+
+describe("avisos", () => {
+  it("falta de título e página que falhou aparecem na faixa, até dispensar", async () => {
+    await abrirResultados();
+    rede.searchPosts.mockRejectedValueOnce(new Error("caiu"));
+    await tocar("Próxima →");
+    expect(aviso()).toContain("caiu");
+    await tocar("Dispensar aviso");
+    expect(aviso()).toBe("");
+  });
+
+  it("aviso de uma tela não segue para a outra", async () => {
+    await abrirGerar();
+    await tocar("Enviar ao ImgChest");
+    expect(aviso()).toContain("token do ImgChest");
+    await voltar();
+    expect(aviso()).not.toContain("token do ImgChest");
+  });
+
+  it("busca sem resultado fica escrita na própria tela", async () => {
+    rede.searchPosts.mockResolvedValueOnce([]);
+    await abrirResultados();
+    expect($(".view")!.textContent).toContain("Nenhum resultado");
+  });
+
+  it("compartilhar sem nenhuma custom pronta responde", async () => {
+    await abrirGerar();
+    await tocar("Baixar");
+    expect(aviso()).toContain("Nenhuma custom pronta");
+  });
+
+  it("confirmação some sozinha; erro fica", async () => {
+    const { createNotice } = await import("../src/ui/notice");
+    vi.useFakeTimers();
+    try {
+      const notice = createNotice();
+      notice.show("Token salvo.");
+      vi.advanceTimersByTime(20_000);
+      expect(notice.element.hidden).toBe(true);
+      notice.show("Falhou.", "error");
+      vi.advanceTimersByTime(60_000);
+      expect(notice.element.hidden).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

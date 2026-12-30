@@ -7,8 +7,8 @@
  * só existe depois do nosso desenho.
  */
 export interface ScrollMemory {
-  /** Antes de trocar o conteúdo: guarda a posição da tela que está saindo. */
-  beforeRender(): void;
+  /** Antes de trocar o conteúdo: guarda a posição da tela que está saindo. Devolve se mudou de tela. */
+  beforeRender(): boolean;
   /** Depois de trocar: `content` identifica o que está na tela (outra página = outro conteúdo). */
   afterRender(content: string): void;
 }
@@ -25,12 +25,13 @@ export function createScrollMemory(): ScrollMemory {
   return {
     beforeRender() {
       entered = !entry || currentEntry() !== entry;
-      if (!entered) return;
+      if (!entered) return false;
       if (entry) positions.set(entry, { content: shown, y: window.scrollY });
       entry = currentEntry() ?? "";
-      if (entry) return;
+      if (entry) return true;
       entry = `${Date.now()}-${count++}`; // único também depois de recarregar a página
       history.replaceState({ entry }, "");
+      return true;
     },
     afterRender(content) {
       if (entered) {
