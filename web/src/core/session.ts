@@ -30,6 +30,8 @@ export interface SessionData {
   tags: string;
   page: number;
   posts: Post[];
+  /** de que busca veio cada post escolhido (id -> tags digitadas) */
+  origins: Map<number, string>;
   /** quantas fotos do celular estavam em uso */
   photos: number;
   /** por imagem ("post:<id>") */
@@ -88,6 +90,7 @@ export function packSession(data: SessionData): object | null {
     ...data,
     version: VERSION,
     posts: data.posts.map(readPost),
+    origins: data.posts.map(({ id }) => [id, data.origins.get(id) ?? ""]),
     framings: data.posts.flatMap(({ id }) => {
       const framing = data.framings.get(`post:${id}`);
       return framing ? [[`post:${id}`, framing]] : [];
@@ -111,12 +114,20 @@ export function readSession(raw: unknown): SessionData | null {
     const { pos, size } = framing;
     if (isPair(pos) && isPair(size) && size[0] > 0 && size[1] > 0) framings.set(key, { pos, size });
   }
+  const search = readSearch(raw.search);
+  // sem a origem gravada: a seleção era sempre da última busca
+  const origins = new Map(posts.map(({ id }) => [id, search.query.trim()]));
+  for (const entry of asList(raw.origins)) {
+    const [id, query] = asList(entry);
+    if (origins.has(id as number) && typeof query === "string") origins.set(id as number, query);
+  }
   const { draft } = raw;
   return {
-    search: readSearch(raw.search),
+    search,
     tags: asText(raw.tags),
     page: asInt(raw.page, 1),
     posts,
+    origins,
     photos,
     framings,
     editIndex: asInt(raw.editIndex, 0),

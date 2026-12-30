@@ -59,7 +59,7 @@ describe("marcar uma miniatura", () => {
     expect(cards().every((card, i) => card === antes[i])).toBe(true);
     expect(antes.map((card) => card.getAttribute("aria-pressed")).filter((v) => v === "true")).toHaveLength(2);
     expect(antes[3].querySelectorAll(".tick")).toHaveLength(1);
-    expect($(".title")!.textContent).toContain("2 escolhida(s)");
+    expect(achar(/^Escolhidas \(2\)/)).toBeDefined();
     expect(achar(/^Enquadrar/).textContent).toBe("Enquadrar (2)");
     expect(achar(/^Enquadrar/).disabled).toBe(false);
     antes[3].click();

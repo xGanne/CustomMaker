@@ -52,7 +52,7 @@ const RATING_BADGES: Record<string, [string, string]> = {
   e: ["E", "#f38ba8"],
 };
 
-type View = "busca" | "escolher" | "enquadrar" | "gerar" | "config";
+type View = "busca" | "escolher" | "escolhidas" | "enquadrar" | "gerar" | "config";
 
 /** O que vira custom: um post do Danbooru ou uma foto do celular. */
 interface Item {
@@ -68,7 +68,10 @@ const state = {
   page: 1,
   posts: [] as Post[],
   loading: false,
+  /** escolhidas de todas as buscas, na ordem em que viram custom */
   selected: new Map<number, Post>(),
+  /** tags da busca de onde veio cada escolhida: o nome sugerido só vale se for uma só */
+  origins: new Map<number, string>(),
   photos: [] as File[],
   style: store.get<BorderStyle>("style", rules.defaultStyle),
   color: store.get<string>("color", "#89b4fa"),
@@ -124,7 +127,7 @@ function masks(): Promise<BorderMasks> {
 
 function currentView(): View {
   const view = location.hash.replace("#", "") as View;
-  return ["escolher", "enquadrar", "gerar", "config"].includes(view) ? view : "busca";
+  return ["escolher", "escolhidas", "enquadrar", "gerar", "config"].includes(view) ? view : "busca";
 }
 
 function navigate(view: View): void {
@@ -164,6 +167,7 @@ function saveNow(): void {
     tags: state.tags,
     page: state.page,
     posts: [...state.selected.values()],
+    origins: state.origins,
     photos: state.photos.length,
     framings: state.framings,
     editIndex: state.photos.length ? 0 : state.editIndex,
@@ -190,6 +194,7 @@ function resumeSession(saved: SessionData): void {
     loading: false,
     gridPending: true,
     selected: new Map(saved.posts.map((post) => [post.id, post])),
+    origins: saved.origins,
     photos: [],
     framings: saved.framings,
     editIndex: saved.editIndex,
@@ -212,11 +217,12 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /** Cartão da tela inicial com o que ficou da última vez. */
 function resumeCard(saved: SessionData): HTMLElement {
   const { posts, photos, upload } = saved;
-  const query = saved.search.query.trim();
+  const queries = [...new Set([...saved.origins.values()].filter(Boolean))];
+  const from = queries.length > 1 ? ` de ${queries.length} buscas` : queries.length ? ` de ${queries[0]}` : "";
   return h("section.resume", {},
     h("h2", {}, posts.length ? "Continuar de onde parou?" : "Da última vez"),
     posts.length
-      ? h("p", {}, `${plural(posts.length, "imagem escolhida", "imagens escolhidas")}${query ? ` de ${query}` : ""}.`)
+      ? h("p", {}, `${plural(posts.length, "imagem escolhida", "imagens escolhidas")}${from}.`)
       : null,
     photos
       ? h("p", {}, `Você usava ${plural(photos, "foto", "fotos")} do celular. Fotos não ficam guardadas: escolha de novo.`)
@@ -229,6 +235,142 @@ function resumeCard(saved: SessionData): HTMLElement {
     h("div.toolbar", {},
       posts.length ? h("button.button.primary", { type: "button", onclick: () => resumeSession(saved) }, "Continuar") : null,
       h("button.button", { type: "button", onclick: discardSession }, posts.length ? "Começar de novo" : "Dispensar")));
+}
+
+// ── Escolhidas ──────────────────────────────────────────────────────────
+
+/** Atualiza a seleção na tela aberta (Escolher ou Escolhidas), sem recriar os cards (são até 200). */
+let showSelection: () => void = () => {};
+
+function selectPost(post: Post): void {
+  state.selected.set(post.id, post);
+  state.origins.set(post.id, state.search.query.trim());
+}
+
+/** Tira das escolhidas. Devolve como desfazer: cada uma volta ao lugar, e o que foi marcado depois fica. */
+function removeSelected(ids: number[]): () => void {
+  const removed = [...state.selected].map((entry, index) => ({ entry, index })).filter(({ entry }) => ids.includes(entry[0]));
+  for (const id of ids) state.selected.delete(id);
+  return () => {
+    const entries = [...state.selected];
+    for (const { entry, index } of removed) if (!state.selected.has(entry[0])) entries.splice(index, 0, entry);
+    state.selected = new Map(entries);
+  };
+}
+
+/** removeSelected na tela aberta, com aviso e botão Desfazer. */
+function removeWithUndo(ids: number[], text: string): void {
+  const undo = removeSelected(ids);
+  showSelection();
+  scheduleSave();
+  offerUndo(text, undo);
+}
+
+function offerUndo(text: string, undo: () => void): void {
+  notice.show(text, "info", {
+    label: "Desfazer",
+    onClick: () => {
+      undo();
+      showSelection();
+      scheduleSave();
+      notice.clear();
+    },
+  });
+}
+
+/** As escolhidas já foram todas enviadas ao ImgChest, sem erro? */
+function selectionSent(): boolean {
+  const { upload } = state;
+  if (!upload || upload.running || !upload.links.length || upload.errors.length) return false;
+  return upload.items === [...state.selected.keys()].map((id) => `post:${id}`).join("|");
+}
+
+/** Nome sugerido, só quando todas as escolhidas são do mesmo personagem (mesma busca). */
+function suggestedTitle(): string {
+  if (state.photos.length) return "";
+  const titles = new Set([...state.selected.keys()].map((id) => suggestTitle(state.origins.get(id) ?? "")));
+  return titles.size === 1 ? [...titles][0] : "";
+}
+
+/** Começa a enquadrar as escolhidas. */
+function frameSelection(): void {
+  state.photos = [];
+  state.editIndex = 0;
+  navigate("enquadrar");
+}
+
+/** Todas as escolhidas, de qualquer busca ou página: tocar numa libera mover e remover. */
+function pickedView(): HTMLElement {
+  let picked: number | null = null;
+  const cards = new Map<number, HTMLElement>();
+  const cardOf = (post: Post) => {
+    let card = cards.get(post.id);
+    if (!card) {
+      card = h("button.card.pick", {
+        type: "button", dataset: { id: String(post.id) },
+        onclick: () => {
+          picked = picked === post.id ? null : post.id;
+          showSelection();
+        },
+      }, h("img", { src: post.preview_file_url ?? "", alt: `#${post.id}`, loading: "lazy" }), h("span.order", {}));
+      cards.set(post.id, card);
+    }
+    return card;
+  };
+  const move = (to: (index: number) => number) => {
+    const entries = [...state.selected];
+    const index = entries.findIndex(([id]) => id === picked);
+    if (index < 0) return;
+    const [entry] = entries.splice(index, 1);
+    entries.splice(to(index), 0, entry);
+    state.selected = new Map(entries);
+    showSelection();
+    scheduleSave();
+    cards.get(entry[0])?.scrollIntoView({ block: "nearest" });
+  };
+  const tool = (label: string, onclick: () => void) => h("button.button", { type: "button", onclick }, label);
+  const first = tool("Primeira", () => move(() => 0));
+  const before = tool("← Antes", () => move((index) => index - 1));
+  const after = tool("Depois →", () => move((index) => index + 1));
+  const remove = tool("Remover", () => {
+    if (picked === null) return;
+    const id = picked;
+    picked = null;
+    removeWithUndo([id], "Imagem removida das escolhidas.");
+  });
+  const count = h("strong", {});
+  const hint = h("p.hint", {});
+  const grid = h("div.grid", {});
+  const frameButton = h("button.button.primary.wide", { type: "button", onclick: frameSelection });
+  showSelection = () => {
+    const posts = [...state.selected.values()];
+    const index = posts.findIndex((post) => post.id === picked);
+    if (index < 0) picked = null;
+    grid.replaceChildren(...posts.map((post, i) => {
+      const card = cardOf(post);
+      card.setAttribute("aria-pressed", String(post.id === picked));
+      (card.querySelector(".order") as HTMLElement).textContent = String(i + 1);
+      return card;
+    }));
+    first.disabled = before.disabled = index <= 0;
+    after.disabled = index < 0 || index === posts.length - 1;
+    remove.disabled = index < 0;
+    count.textContent = `Escolhidas (${posts.length})`;
+    hint.textContent = posts.length
+      ? "Toque numa imagem para mudar a ordem ou remover. A ordem aqui é a ordem do envio."
+      : "Nenhuma imagem escolhida. Volte e marque as que quiser.";
+    frameButton.disabled = !posts.length;
+    frameButton.textContent = `Enquadrar (${posts.length})`;
+  };
+  showSelection();
+  return h("section.view", {},
+    h("header.bar.tray", {},
+      h("button.icon", { type: "button", "aria-label": "Voltar", onclick: () => history.back() }, "←"),
+      h("div.title", {}, count),
+      h("div.tray-tools", {}, first, before, after, remove)),
+    hint,
+    grid,
+    h("footer.actions", {}, frameButton));
 }
 
 // ── Buscar ──────────────────────────────────────────────────────────────
@@ -303,11 +445,17 @@ async function startSearch(): Promise<void> {
   state.auto = null;
   const recent = store.get<string[]>("recent", []).filter((q) => q !== state.search.query.trim());
   store.set("recent", [state.search.query.trim(), ...recent].slice(0, 10));
-  state.selected.clear();
+  // o que já foi enviado não se mistura com o próximo personagem
+  const sent = state.selected.size;
+  const undoSent = sent && selectionSent() ? removeSelected([...state.selected.keys()]) : null;
+  const { searchId } = state;
   state.posts = [];
   state.gridPending = false;
   navigate("escolher");
   await runSearch(1);
+  if (undoSent && searchId === state.searchId && currentView() === "escolher") {
+    offerUndo(`${plural(sent, "imagem já enviada saiu", "imagens já enviadas saíram")} das escolhidas.`, undoSent);
+  }
 }
 
 function selectField(label: string, options: string[], value: string, onChange: (value: string) => void) {
@@ -344,6 +492,9 @@ function searchView(): HTMLElement {
     h("header", {},
       h("p.hint", {}, "Busque no Danbooru, escolha as imagens e gere as customs do Mudae.")),
     state.resume ? resumeCard(state.resume) : null,
+    !state.resume && state.selected.size
+      ? h("button.button.wide", { type: "button", onclick: () => navigate("escolhidas") }, `Ver escolhidas (${state.selected.size})`)
+      : null,
     h("form.search", {
       onsubmit: (event: Event) => {
         event.preventDefault();
@@ -378,12 +529,9 @@ function searchView(): HTMLElement {
 
 // ── Escolher ────────────────────────────────────────────────────────────
 
-/** Mostra a seleção atual na tela Escolher aberta, sem recriar os cards (são até 200). */
-let showSelection: () => void = () => {};
-
 function toggle(post: Post): void {
   if (state.selected.has(post.id)) state.selected.delete(post.id);
-  else state.selected.set(post.id, post);
+  else selectPost(post);
   showSelection();
   scheduleSave();
 }
@@ -426,7 +574,7 @@ async function runAuto(): Promise<void> {
       },
     });
     if (searchId !== state.searchId) return; // já é outra busca: descarta
-    result.posts.forEach((post) => state.selected.set(post.id, post));
+    result.posts.forEach(selectPost);
     const where = result.pages > 1 ? `nas páginas ${state.page}–${result.lastPage}` : "nesta página";
     const elsewhere = result.posts.filter((p) => !state.posts.some((q) => q.id === p.id)).length;
     const parts = [
@@ -480,34 +628,27 @@ function chooseView(): HTMLElement {
   const used = usedPosts();
   const label = state.search.query.trim() || state.tags;
   const cards = state.posts.map((post) => resultCard(post, used));
-  const counter = h("span.hint", {});
+  const trayButton = h("button.button", { type: "button", onclick: () => navigate("escolhidas") });
   const clearButton = h("button.button", {
     type: "button",
     onclick: () => {
-      state.selected.clear();
-      showSelection();
-      scheduleSave();
+      const count = state.selected.size;
+      removeWithUndo([...state.selected.keys()], `${plural(count, "imagem saiu", "imagens saíram")} das escolhidas.`);
     },
   }, "Limpar");
-  const frameButton = h("button.button.primary.wide", {
-    type: "button",
-    onclick: () => {
-      state.photos = [];
-      state.editIndex = 0;
-      navigate("enquadrar");
-    },
-  });
+  const frameButton = h("button.button.primary.wide", { type: "button", onclick: frameSelection });
   showSelection = () => {
     state.posts.forEach((post, i) => markCard(cards[i], state.selected.has(post.id)));
-    counter.textContent = `página ${state.page} · ${state.selected.size} escolhida(s)`;
-    clearButton.disabled = frameButton.disabled = !state.selected.size;
+    trayButton.textContent = `Escolhidas (${state.selected.size})`;
+    clearButton.disabled = trayButton.disabled = frameButton.disabled = !state.selected.size;
     frameButton.textContent = `Enquadrar (${state.selected.size})`;
   };
   showSelection();
   return h("section.view", {},
     h("header.bar", {},
       h("button.icon", { type: "button", "aria-label": "Voltar", onclick: () => history.back() }, "←"),
-      h("div.title", {}, h("strong", {}, label), counter)),
+      h("div.title", {}, h("strong", {}, label), h("span.hint", {}, `página ${state.page}`)),
+      trayButton),
     h("div.toolbar", {},
       h("label.auto", {}, "★ Auto", countInput),
       h(state.auto ? "button.button.danger" : "button.button.primary", {
@@ -702,26 +843,50 @@ async function shareFiles(pngs: PngFile[]): Promise<void> {
   }
 }
 
-/** Cor, cor personalizada e estilo da borda (enquadrar e gerar). */
-function borderControls(onChange: () => void): HTMLElement[] {
-  const colorSelect = h("select", {
-    onchange: () => {
-      if (colorSelect.value !== "custom") state.color = colorSelect.value;
-      store.set("color", state.color);
-      onChange();
-    },
-  },
-  ...Object.entries(rules.colors).map(([name, hex]) => h("option", { value: hex, selected: hex === state.color }, name)),
-  h("option", { value: "custom", selected: !Object.values(rules.colors).includes(state.color) }, "Personalizada"));
-  const customColor = h("input", {
-    type: "color", value: state.color,
-    oninput: () => {
-      state.color = customColor.value;
-      colorSelect.value = "custom";
-      store.set("color", state.color);
-      onChange();
-    },
+/** Cores prontas, sem repetir a que tem dois nomes: [cor, nome]. */
+const PALETTE = [...Object.entries(rules.colors).reduce(
+  (names, [name, hex]) => names.set(hex, names.has(hex) ? `${names.get(hex)} / ${name}` : name),
+  new Map<string, string>(),
+)];
+
+/** Faixa de cores da borda: as prontas e, no fim, a personalizada. */
+function colorSwatches(onChange: () => void): HTMLElement {
+  const pick = (color: string) => {
+    state.color = color;
+    store.set("color", color);
+    mark();
+    onChange();
+  };
+  const presets = PALETTE.map(([hex, name]) => h("button.swatch", {
+    type: "button", "aria-label": name, title: name, style: `--swatch:${hex}`, dataset: { color: hex },
+    onclick: () => pick(hex),
+  }));
+  const customColor = h("input", { type: "color", "aria-label": "Cor personalizada", oninput: () => pick(customColor.value) });
+  const custom = h("label.swatch.any", { title: "Cor personalizada" }, customColor);
+  const mark = () => {
+    let known = false;
+    for (const preset of presets) {
+      const on = preset.dataset.color === state.color;
+      known ||= on;
+      preset.classList.toggle("on", on);
+      preset.setAttribute("aria-pressed", String(on));
+    }
+    custom.classList.toggle("on", !known);
+    custom.style.setProperty("--swatch", state.color);
+    customColor.value = state.color;
+  };
+  mark();
+  const row = h("div.swatches", { role: "group", "aria-label": "Cor da borda" }, ...presets, custom);
+  // a escolhida pode estar fora da parte visível da faixa
+  requestAnimationFrame(() => {
+    const on = row.querySelector<HTMLElement>(".on");
+    if (on) row.scrollLeft = on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
   });
+  return row;
+}
+
+/** Cor e estilo da borda (enquadrar e gerar). */
+function borderControls(onChange: () => void): HTMLElement[] {
   const styleSelect = h("select", {
     onchange: () => {
       state.style = styleSelect.value as BorderStyle;
@@ -730,8 +895,7 @@ function borderControls(onChange: () => void): HTMLElement[] {
     },
   }, ...Object.entries(rules.styles).map(([key, label]) => h("option", { value: key, selected: key === state.style }, label)));
   return [
-    h("label.field", {}, "Cor", colorSelect),
-    h("label.field", {}, "Personalizada", customColor),
+    colorSwatches(onChange),
     h("label.field", {}, "Estilo", styleSelect),
   ];
 }
@@ -792,7 +956,7 @@ function frameView(): HTMLElement {
     state.editIndex += delta;
     render();
   };
-  return h("section.view", {},
+  return h("section.view.framing", {},
     h("header.bar", {},
       h("button.icon", { type: "button", "aria-label": "Voltar", onclick: () => history.back() }, "←"),
       h("div.title", {}, h("strong", {}, `Enquadrar · ${state.editIndex + 1} de ${list.length}`),
@@ -930,7 +1094,7 @@ function generateView(): HTMLElement {
   };
   const typed = [state.draft, state.upload].find((saved) => saved?.items === itemsKey());
   const titleInput = h("input", {
-    type: "text", value: typed?.title ?? (state.photos.length ? "" : suggestTitle(state.search.query)),
+    type: "text", value: typed?.title ?? suggestedTitle(),
     placeholder: "Nome do personagem no Mudae", autocapitalize: "words", enterkeyhint: "send",
     oninput: () => {
       state.draft = { items: itemsKey(), title: titleInput.value };
@@ -1048,6 +1212,7 @@ function render(): void {
   if (["gerar", "enquadrar"].includes(currentView()) && !items().length) history.replaceState(null, "", "#busca");
   // página recarregada em Escolher: sem busca nenhuma, não há grade para mostrar
   if (currentView() === "escolher" && !state.tags) history.replaceState(null, "", "#busca");
+  if (currentView() === "escolhidas" && !state.selected.size) history.replaceState(null, "", "#busca");
   const view = currentView();
   if (view === "escolher" && state.gridPending) {
     state.gridPending = false;
@@ -1060,6 +1225,7 @@ function render(): void {
   const screens: Record<View, () => HTMLElement> = {
     busca: searchView,
     escolher: chooseView,
+    escolhidas: pickedView,
     enquadrar: frameView,
     gerar: generateView,
     config: configView,
