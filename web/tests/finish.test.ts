@@ -142,3 +142,63 @@ describe("site no navegador", () => {
     expect(aviso()).toBe("");
   });
 });
+
+describe("versão nova do app", () => {
+  const publicada = (versao: string) => pedidos.mockImplementation((url: string) => Promise.resolve(
+    url.includes("api.github.com")
+      ? new Response(JSON.stringify({ body: `APK assinado, versão ${versao}, do commit abc1234. Para instalar...` }))
+      : new Response(new ArrayBuffer(8))));
+  const consultas = () => pedidos.mock.calls.filter(([url]) => url.includes("api.github.com")).length;
+
+  it("avisa com link; dispensada, só volta na versão seguinte", async () => {
+    publicada("1.0.20");
+    await abrir();
+    expect($(".update")!.textContent).toContain("1.0.20");
+    expect($<HTMLAnchorElement>(".update a")!.href).toMatch(/CustomMaker\.apk$/);
+    await tocar("Agora não");
+    expect($(".update")).toBeNull();
+    await abrir();
+    expect($(".update")).toBeNull();
+    localStorage.removeItem("custommaker:update"); // passou o prazo da consulta
+    publicada("1.0.21");
+    await abrir();
+    expect($(".update")!.textContent).toContain("1.0.21");
+  });
+
+  it("consulta no máximo uma vez a cada 12 horas", async () => {
+    publicada("1.0.20");
+    await abrir();
+    await abrir();
+    expect(consultas()).toBe(1);
+    expect($(".update")).toBeTruthy(); // o que já se sabe continua valendo
+  });
+
+  it("mesma versão, mais antiga, sem internet ou resposta estranha: nada aparece", async () => {
+    for (const versao of ["1.0.16", "1.0.9", "sem número"]) {
+      localStorage.clear();
+      publicada(versao);
+      await abrir();
+      expect($(".update")).toBeNull();
+    }
+    localStorage.clear();
+    pedidos.mockImplementation(() => Promise.reject(new Error("sem internet")));
+    await abrir();
+    expect($(".update")).toBeNull();
+    expect(aviso()).toBe("");
+  });
+
+  it("no site não consulta nada", async () => {
+    celular.app = false;
+    publicada("1.0.20");
+    await abrir();
+    expect(consultas()).toBe(0);
+  });
+
+  it("o texto que o CI publica tem a versão no formato que o app lê", async () => {
+    const { publishedVersion } = await import("../src/core/update");
+    const { readFileSync } = await import("node:fs");
+    const ci = readFileSync("../.github/workflows/android.yml", "utf-8");
+    const notas = /notes="(.*)"/.exec(ci)![1].replace("${{ github.run_number }}", "42");
+    expect(publishedVersion(notas)).toBe("1.0.42");
+  });
+});

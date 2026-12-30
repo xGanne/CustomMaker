@@ -25,10 +25,11 @@ import { ImgChestAuthError, uploadCustoms } from "../core/imgchest";
 import { mudaeCommands, suggestTitle } from "../core/mudae";
 import { autoSelect, parseAvoidTags } from "../core/scorer";
 import { packSession, readSession, type SessionData, type SessionView } from "../core/session";
+import { newerVersion } from "../core/update";
 import { markUsed, usedPosts } from "../core/used-posts";
 import { h, store } from "./dom";
 import { createEditor } from "./editor";
-import { copyText, handleBackButton, shareNative, type PngFile } from "./native";
+import { appVersion, copyText, handleBackButton, shareNative, type PngFile } from "./native";
 import { createNotice } from "./notice";
 import { createScrollMemory } from "./scroll";
 
@@ -375,6 +376,40 @@ function pickedView(): HTMLElement {
     h("footer.actions", {}, frameButton));
 }
 
+// ── Versão nova ─────────────────────────────────────────────────────────
+
+let updateVersion: string | null = null;
+
+/** Só no app. Qualquer falha (sem internet, GitHub fora) é ignorada: não atrapalha o uso. */
+async function lookForUpdate(): Promise<void> {
+  try {
+    const version = await newerVersion(await appVersion());
+    if (version === store.get<string>("updateDismissed", "")) return;
+    updateVersion = version;
+    showUpdate();
+  } catch {
+    // tenta de novo na próxima vez que o app abrir
+  }
+}
+
+/** Preenche o lugar do aviso na tela inicial, sem redesenhá-la: a pessoa pode estar digitando. */
+function showUpdate(slot = document.getElementById("atualizacao")): void {
+  const version = updateVersion;
+  slot?.replaceChildren(...(version ? [h("section.panel.update", {},
+    h("h2", {}, `Versão ${version} disponível`),
+    h("p", {}, "Baixe e abra o arquivo: ela é instalada por cima, sem perder nada."),
+    h("div.toolbar", {},
+      h("a.button.primary", { href: APK_URL, target: "_blank" }, "Baixar"),
+      h("button.button", {
+        type: "button",
+        onclick: () => {
+          store.set("updateDismissed", version);
+          updateVersion = null;
+          showUpdate();
+        },
+      }, "Agora não")))] : []));
+}
+
 // ── Buscar ──────────────────────────────────────────────────────────────
 
 let suggestAbort: AbortController | null = null;
@@ -534,6 +569,8 @@ function appInvite(): HTMLElement {
 
 function searchView(): HTMLElement {
   const native = isNativeApp();
+  const updateSlot = h("div#atualizacao", {});
+  showUpdate(updateSlot);
   return h("section.view", {},
     h("header.home", {},
       h("h1", {}, "CustomMaker"),
@@ -543,6 +580,7 @@ function searchView(): HTMLElement {
         ? "Busque no Danbooru, escolha as imagens e gere as customs do Mudae."
         : "Escolha fotos, enquadre e gere as customs do Mudae.")),
     state.resume ? resumeCard(state.resume) : null,
+    updateSlot,
     !state.resume && state.selected.size
       ? h("button.button.wide", { type: "button", onclick: () => navigate("escolhidas") }, `Ver escolhidas (${state.selected.size})`)
       : null,
@@ -1273,7 +1311,10 @@ export function startApp(): void {
     if (reason?.name !== "AbortError") notice.show(`Erro inesperado: ${reason?.message ?? String(event.reason)}`, "error");
   });
   window.addEventListener("error", (event) => notice.show(`Erro inesperado: ${event.message}`, "error"));
-  if (isNativeApp()) handleBackButton();
+  if (isNativeApp()) {
+    handleBackButton();
+    void lookForUpdate();
+  }
   // saiu do app ou trocou de aba: pode ser a última chance de gravar
   window.addEventListener("visibilitychange", saveNow);
   window.addEventListener("pagehide", saveNow);

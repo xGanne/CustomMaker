@@ -14,6 +14,22 @@ trocado antes do clique, e se a versão nova não abrir, a anterior volta. Para 
 ficar numa pasta onde dá para gravar (não em Arquivos de Programas). Desligue em
 Configurações › Aparência para só ser avisado.
 
+## No celular (Android)
+
+O app do celular busca no Danbooru, enquadra, gera as customs e envia ao ImgChest, com o mesmo
+resultado do PC.
+
+1. No celular, baixe o [CustomMaker.apk](https://github.com/xGanne/CustomMaker/releases/download/android-teste/CustomMaker.apk).
+2. Abra o arquivo. Se o Android perguntar, permita instalar apps dessa fonte (o navegador ou o
+   gerenciador de arquivos).
+3. Abra o CustomMaker. Para enviar ao ImgChest, cole o seu token em ⚙ Configurações; ele fica só no aparelho.
+
+Requer Android 7 ou mais novo. Quando sai uma versão nova, o app avisa na tela inicial: baixe e
+instale por cima, sem desinstalar.
+
+No iPhone ou sem instalar nada, use o [site](https://xganne.github.io/CustomMaker/): ele gera customs
+com as fotos do aparelho. A busca no Danbooru só funciona no app.
+
 ## Recursos
 
 - **Editor Qt**: carregue uma pasta, cole imagens da área de transferência, ajuste enquadramento, desfaça alterações (com histórico nomeado) e aplique bordas.

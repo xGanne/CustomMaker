@@ -63,6 +63,11 @@ export async function copyText(text: string): Promise<void> {
   await Clipboard.write({ string: text });
 }
 
+/** Versão instalada do app ("1.0.16"). */
+export async function appVersion(): Promise<string> {
+  return (await App.getInfo()).version;
+}
+
 /**
  * Botão "voltar" do Android: volta uma tela (o histórico do #hash); na primeira
  * tela, fecha o app (sem isto, o voltar ali não fazia nada).
