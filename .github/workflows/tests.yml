@@ -4,8 +4,23 @@ on:
   push:
     branches: [main]
     # tag de versão (ex.: v1.1.0): além dos testes, publica a Release com o exe
+    # (o filtro de paths abaixo não vale para tags: elas sempre rodam)
     tags: ['v*']
+    # só o que chega ao app do PC ou aos testes dele. A última regra que casa vence:
+    # de web/ contam apenas os arquivos gerados do Python (tests/test_web_export.py)
+    paths: &caminhos
+      - '**'
+      - '!web/**'
+      - 'web/src/generated/**'
+      - 'web/public/generated/**'
+      - 'web/tests/fixtures/**'
+      - '!docs/**'
+      - '!.claude/**'
+      - '!**.md'
+      - '!.github/workflows/web.yml'
+      - '!.github/workflows/android.yml'
   pull_request:
+    paths: *caminhos
 
 # um push novo cancela a execução anterior ainda em andamento na mesma branch
 concurrency:
@@ -63,12 +78,10 @@ jobs:
 
   exe:
     # Empacota o CustomMaker.exe e roda o autoteste nele: valida o que só
-    # quebra no executável (pool de processos, assets e traduções embutidos)
-    needs: pytest
+    # quebra no executável (pool de processos, assets e traduções embutidos).
+    # Roda junto com os testes; só a Release espera os dois.
     runs-on: windows-latest
     timeout-minutes: 25
-    permissions:
-      contents: write  # criar a Release nas tags de versão
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONIOENCODING: utf-8
@@ -162,16 +175,28 @@ jobs:
             selftest-report.txt
           retention-days: 14
 
-      # tag v<versão>: confere com src/version.py e publica a Release com o exe
-      # (o app consulta a última Release para avisar de versão nova)
+  release:
+    # tag v<versão>: confere com src/version.py e publica a Release com o exe já testado
+    # (o app consulta a última Release para avisar de versão nova)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [pytest, exe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write  # criar a Release
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: CustomMaker-${{ github.sha }}
+
       - name: Publicar Release
-        if: success() && startsWith(github.ref, 'refs/tags/v')
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="$GITHUB_REF_NAME"
-          version=$(python -c "from src.version import __version__; print(__version__)")
+          version=$(python3 -c "from src.version import __version__; print(__version__)")
           if [ "$tag" != "v$version" ]; then
             echo "::error title=Versão não bate::a tag é $tag, mas src/version.py diz $version"
             exit 1
