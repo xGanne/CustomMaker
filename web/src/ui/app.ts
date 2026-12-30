@@ -379,35 +379,56 @@ function pickedView(): HTMLElement {
 // ── Versão nova ─────────────────────────────────────────────────────────
 
 let updateVersion: string | null = null;
+/** versão para a qual a janela já abriu desde que o app foi aberto: uma vez basta */
+let updatePrompted = "";
 
-/** Só no app. Qualquer falha (sem internet, GitHub fora) é ignorada: não atrapalha o uso. */
+const updateText = "O arquivo é baixado pelo navegador. Quando terminar, toque nele: "
+  + "a versão nova é instalada por cima, sem perder nada.";
+
+function updateLink(label: string, onclick?: () => void): HTMLElement {
+  return h("a.button.primary", { href: APK_URL, target: "_blank", onclick }, label);
+}
+
+/** Ao abrir e ao voltar ao app. Qualquer falha é ignorada: não atrapalha o uso. */
 async function lookForUpdate(): Promise<void> {
   try {
-    const version = await newerVersion(await appVersion());
-    if (version === store.get<string>("updateDismissed", "")) return;
-    updateVersion = version;
+    updateVersion = await newerVersion(await appVersion());
     showUpdate();
+    promptUpdate();
   } catch {
-    // tenta de novo na próxima vez que o app abrir
+    // tenta de novo na próxima vez
   }
 }
 
-/** Preenche o lugar do aviso na tela inicial, sem redesenhá-la: a pessoa pode estar digitando. */
-function showUpdate(slot = document.getElementById("atualizacao")): void {
+/** Janela "Atualizar agora". Só na tela inicial, para não interromper quem está no meio de uma custom. */
+function promptUpdate(): void {
   const version = updateVersion;
-  slot?.replaceChildren(...(version ? [h("section.panel.update", {},
-    h("h2", {}, `Versão ${version} disponível`),
-    h("p", {}, "Baixe e abra o arquivo: ela é instalada por cima, sem perder nada."),
+  if (!version || currentView() !== "busca" || version === updatePrompted) return;
+  if (version === store.get<string>("updateDismissed", "")) return;
+  updatePrompted = version;
+  const dialog = h("dialog.panel", { "aria-labelledby": "atualizar-titulo" },
+    h("h2", { id: "atualizar-titulo" }, "Tem versão nova do CustomMaker"),
+    h("p", {}, `Versão ${version}. ${updateText}`),
     h("div.toolbar", {},
-      h("a.button.primary", { href: APK_URL, target: "_blank" }, "Baixar"),
+      updateLink("Atualizar agora", () => dialog.close()),
       h("button.button", {
         type: "button",
         onclick: () => {
           store.set("updateDismissed", version);
-          updateVersion = null;
-          showUpdate();
+          dialog.close();
         },
-      }, "Agora não")))] : []));
+      }, "Agora não")));
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+/** Preenche o lugar do aviso na tela inicial, sem redesenhá-la: a pessoa pode estar digitando. */
+function showUpdate(slot = document.getElementById("atualizacao")): void {
+  slot?.replaceChildren(...(updateVersion ? [h("section.panel.update", {},
+    h("h2", {}, `Versão ${updateVersion} disponível`),
+    h("p", {}, updateText),
+    updateLink("Atualizar"))] : []));
 }
 
 // ── Buscar ──────────────────────────────────────────────────────────────
@@ -1338,6 +1359,7 @@ function render(): void {
   // outra página ou outra busca é outro conteúdo, mesmo sem trocar de tela
   scroll.afterRender(view === "escolher" ? `escolher:${state.searchId}:${state.page}` : view);
   scheduleSave();
+  promptUpdate();
 }
 
 export function startApp(): void {
@@ -1352,6 +1374,9 @@ export function startApp(): void {
   if (isNativeApp()) {
     handleBackButton();
     void lookForUpdate();
+    window.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") void lookForUpdate();
+    });
   }
   // saiu do app ou trocou de aba: pode ser a última chance de gravar
   window.addEventListener("visibilitychange", saveNow);

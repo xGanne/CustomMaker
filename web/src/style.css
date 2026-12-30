@@ -658,6 +658,21 @@ a.button {
   text-decoration: none;
 }
 
+dialog.panel {
+  width: min(420px, calc(100vw - 32px));
+  margin: auto;
+  padding: 20px;
+  color: var(--text);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.65);
+}
+
+dialog .button {
+  flex: 1;
+}
+
 .resume {
   margin-top: 12px;
   border-color: var(--accent);

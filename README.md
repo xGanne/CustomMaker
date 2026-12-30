@@ -24,8 +24,8 @@ resultado do PC.
    gerenciador de arquivos).
 3. Abra o CustomMaker. Para enviar ao ImgChest, cole o seu token em ⚙ Configurações; ele fica só no aparelho.
 
-Requer Android 7 ou mais novo. Quando sai uma versão nova, o app avisa na tela inicial: baixe e
-instale por cima, sem desinstalar.
+Requer Android 7 ou mais novo. Quando sai uma versão nova, o app avisa ao abrir: toque em
+**Atualizar agora** e instale por cima, sem desinstalar.
 
 No iPhone ou sem instalar nada, use o [site](https://xganne.github.io/CustomMaker/): ele gera customs
 com as fotos do aparelho. A busca no Danbooru só funciona no app.

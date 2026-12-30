@@ -78,12 +78,14 @@ export async function appVersion(): Promise<string> {
 }
 
 /**
- * Botão "voltar" do Android: volta uma tela (o histórico do #hash); na primeira
+ * Botão "voltar" do Android: fecha a janela aberta ou volta uma tela (o histórico do #hash); na primeira
  * tela, fecha o app (sem isto, o voltar ali não fazia nada).
  */
 export function handleBackButton(): void {
   void App.addListener("backButton", ({ canGoBack }) => {
-    if (canGoBack) history.back();
+    const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+    if (dialog) dialog.close();
+    else if (canGoBack) history.back();
     else void App.exitApp();
   });
 }
