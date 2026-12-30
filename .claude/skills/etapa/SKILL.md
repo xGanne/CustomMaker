@@ -16,6 +16,7 @@ Uma etapa por vez. Não avance para a seguinte sozinho.
 2. Faça as perguntas em aberto da etapa de uma vez, com a recomendação do plano. Sem perguntas, siga.
 3. Confira se o código ainda é como o plano descreve. Se um item já foi resolvido ou mudou, avise e
    ajuste o plano.
+4. Crie a branch da etapa a partir da `main` atualizada: `feat/<descricao-curta>` (ou `fix/`).
 
 ## 2. Cada item
 
@@ -34,8 +35,9 @@ Uma etapa por vez. Não avance para a seguinte sozinho.
 ## 3. Fechar a etapa
 
 1. Se mudou tela, use a skill `print` com `"antes"` na versão anterior à etapa, e confira as imagens.
+   No mobile, inclua passos `conferir` para cada item, só do que a etapa mudou.
 2. Confira cada "Pronto quando". O que só dá para ver num celular de verdade fica como roteiro curto
    para o usuário, e não como concluído.
 3. Atualize a tabela de Status (situação, commits, itens pendentes) num commit `docs(planos)`.
 4. **Pare antes do push.** Responda com: o que mudou para quem usa, o que foi testado, o que ficou
-   pendente, os prints e a pergunta sobre o push.
+   pendente, os prints e a pergunta sobre enviar a branch e abrir o PR (modelo em `.github/`).
