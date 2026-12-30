@@ -28,6 +28,7 @@ import { markUsed, usedPosts } from "../core/used-posts";
 import { h, store } from "./dom";
 import { createEditor } from "./editor";
 import { copyText, handleBackButton, shareNative, type PngFile } from "./native";
+import { createScrollMemory } from "./scroll";
 
 // preferências do aparelho (tela Configurações)
 const settings = {
@@ -714,7 +715,7 @@ function uploadResult(title: string, links: string[], errors: string[]): HTMLEle
 
 function generateView(): HTMLElement {
   const list = items();
-  const grid = h("div.customs", {}, ...list.map(() => h("figure.custom", {}, h("p.hint", {}, "Na fila..."))));
+  const grid = h("div.customs", {}, ...list.map(() => h("figure.custom", {}, h("p.hint.waiting", {}, "Na fila..."))));
   const rebuild = () => {
     building = buildAll(grid);
   };
@@ -823,13 +824,12 @@ function configView(): HTMLElement {
 
 // ── Montagem ────────────────────────────────────────────────────────────
 
+const scroll = createScrollMemory();
+
 function render(): void {
+  if (["gerar", "enquadrar"].includes(currentView()) && !items().length) history.replaceState(null, "", "#busca");
   const view = currentView();
-  if ((view === "gerar" || view === "enquadrar") && !items().length) {
-    history.replaceState(null, "", "#busca");
-    root.replaceChildren(searchView());
-    return;
-  }
+  scroll.beforeRender();
   if (view !== "gerar") generation++; // saiu da tela: para de gerar
   const screens: Record<View, () => HTMLElement> = {
     busca: searchView,
@@ -839,6 +839,8 @@ function render(): void {
     config: configView,
   };
   root.replaceChildren(screens[view]());
+  // outra página ou outra busca é outro conteúdo, mesmo sem trocar de tela
+  scroll.afterRender(view === "escolher" ? `escolher:${state.searchId}:${state.page}` : view);
 }
 
 export function startApp(): void {

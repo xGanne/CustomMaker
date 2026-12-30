@@ -457,6 +457,16 @@ h1 {
   background: repeating-conic-gradient(#313244 0 25%, #45475a 0 50%) 0 0 / 16px 16px;
 }
 
+/* mesma altura da custom pronta: a tela não cresce enquanto gera, e "voltar" acha o ponto da rolagem */
+.custom .waiting {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: 225px;
+  aspect-ratio: 225 / 350;
+  margin: 0 0 38px; /* o botão de baixo (32px) e o espaço até ele */
+}
+
 .custom a,
 .custom .link {
   border: 0;
