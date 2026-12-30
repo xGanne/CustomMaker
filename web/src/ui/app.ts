@@ -579,9 +579,9 @@ async function runAuto(): Promise<void> {
     const elsewhere = result.posts.filter((p) => !state.posts.some((q) => q.id === p.id)).length;
     const parts = [
       result.posts.length
-        ? `${result.posts.length} escolhida(s) ${where} — revise e toque em Gerar.`
+        ? `${result.posts.length} escolhida(s) ${where} — revise e toque em Enquadrar.`
         : `Nada ${where} parece um bom custom (quadrinho, P&B, grupo, sem personagem...). Tente outra busca.`,
-      elsewhere ? `${elsewhere} de outras páginas (→ para ver).` : "",
+      elsewhere ? `${elsewhere} de outras páginas: veja em Escolhidas.` : "",
       result.excluded ? `${result.excluded} questionável/explícito fora.` : "",
       result.used ? `${result.used} já usada(s) antes, fora.` : "",
       result.posts.length && result.posts.length < count ? `Só ${result.posts.length} de ${count} pareceram bons.` : "",
@@ -773,20 +773,12 @@ async function buildAll(grid: HTMLElement): Promise<void> {
     setBuildStatus(`${message}. Toque em Voltar e entre de novo para tentar outra vez.`);
     return;
   }
-  let renderMs = 0;
-  let rendered = 0;
   for (const [index, item] of list.entries()) {
     if (run !== generation) return; // trocou cor/estilo no meio: recomeçou
     setBuildStatus(`Gerando ${index + 1} de ${list.length}...`);
     const card = grid.children[index] as HTMLElement;
     try {
-      const fresh = crops.get(item.key)?.framing !== framingOf(item);
-      const started = performance.now();
       const cropped = await cropFor(item);
-      if (fresh) {
-        renderMs += performance.now() - started;
-        rendered++;
-      }
       const custom = applyBorder(cropped, state.style, state.color, borderMasks);
       const png = new Blob([(await encodeInBackground(custom)) as BlobPart], { type: "image/png" });
       if (run !== generation) return;
@@ -804,8 +796,7 @@ async function buildAll(grid: HTMLElement): Promise<void> {
       card.replaceChildren(h("p.hint", {}, `Falhou: ${(error as Error).message}`));
     }
   }
-  const timing = rendered ? ` Tempo médio por custom no aparelho: ${Math.round(renderMs / rendered)} ms (download + render).` : "";
-  setBuildStatus(`${built.length} de ${list.length} custom(s) prontas.${timing}`);
+  setBuildStatus(`${built.length} de ${list.length} custom(s) prontas.`);
 }
 
 async function shareFiles(pngs: PngFile[]): Promise<void> {
@@ -909,6 +900,16 @@ function borderOverlay(borderMasks: BorderMasks): Raster {
 
 const framingHistory = createFramingHistory();
 
+/** A dica dos gestos aparece nas primeiras vezes que a tela abre; trocar de imagem não conta. */
+const GESTURE_HINT_TIMES = 3;
+let gestureHint = false;
+
+function openedFraming(): void {
+  const times = store.get<number>("gestureHints", 0);
+  gestureHint = times < GESTURE_HINT_TIMES;
+  if (gestureHint) store.set("gestureHints", times + 1);
+}
+
 function frameView(): HTMLElement {
   const list = items();
   state.editIndex = Math.max(0, Math.min(state.editIndex, list.length - 1));
@@ -960,7 +961,7 @@ function frameView(): HTMLElement {
     h("header.bar", {},
       h("button.icon", { type: "button", "aria-label": "Voltar", onclick: () => history.back() }, "←"),
       h("div.title", {}, h("strong", {}, `Enquadrar · ${state.editIndex + 1} de ${list.length}`),
-        h("span.hint", {}, "Arraste para mover · dois dedos para zoom · toque duplo para encaixar"))),
+        gestureHint ? h("span.hint", {}, "Arraste para mover · dois dedos para zoom · toque duplo para encaixar") : null)),
     editor.element,
     h("div.toolbar", {}, ...borderControls(refreshOverlay),
       h("button.button", { type: "button", onclick: () => editor.fit() }, "Encaixar"),
@@ -1130,8 +1131,7 @@ function generateView(): HTMLElement {
   const view = h("section.view", {},
     h("header.bar", {},
       h("button.icon", { type: "button", "aria-label": "Voltar", onclick: () => history.back() }, "←"),
-      h("div.title", {}, h("strong", {}, `${list.length} custom(s)`),
-        h("span.hint", {}, "Como você enquadrou (o que não passou pela tela de enquadrar usa o encaixe automático)"))),
+      h("div.title", {}, h("strong", {}, `${list.length} custom(s)`))),
     h("div.toolbar", {}, ...borderControls(rebuildSoon)),
     h("p.hint#status", {}, ""),
     grid,
@@ -1220,7 +1220,10 @@ function render(): void {
     return;
   }
   if (view === "escolher" || view === "enquadrar" || view === "gerar") state.lastView = view;
-  if (scroll.beforeRender()) notice.clear(); // tela nova: o aviso era da anterior
+  if (scroll.beforeRender()) {
+    notice.clear(); // tela nova: o aviso era da anterior
+    if (view === "enquadrar") openedFraming();
+  }
   if (view !== "gerar") generation++; // saiu da tela: para de gerar
   const screens: Record<View, () => HTMLElement> = {
     busca: searchView,
