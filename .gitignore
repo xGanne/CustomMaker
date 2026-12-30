@@ -58,3 +58,7 @@ logs/
 
 # ── Outros ────────────────────────────────────────────────────────────
 logo.ico
+
+# ── Prints das telas (skill /print) ───────────────────────────────────
+.prints/
+web/.print-antes/
