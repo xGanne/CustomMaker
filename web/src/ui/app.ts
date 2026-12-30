@@ -18,9 +18,8 @@ import { BORDA_POS, createFramingHistory, fitFraming, framingKey, rounded, type 
 import { decodeImage, fetchImage } from "../core/images";
 import { isNativeApp } from "../core/network";
 import { customFileNames } from "../core/names";
-import { encodePng } from "../core/png";
 import { createRaster, type Raster } from "../core/raster";
-import { renderInBackground } from "../core/render-client";
+import { encodeInBackground, renderInBackground } from "../core/render-client";
 import { rules, type BorderStyle } from "../core/rules";
 import { ImgChestAuthError, uploadCustoms } from "../core/imgchest";
 import { mudaeCommands, suggestTitle } from "../core/mudae";
@@ -379,10 +378,21 @@ function searchView(): HTMLElement {
 
 // ── Escolher ────────────────────────────────────────────────────────────
 
+/** Mostra a seleção atual na tela Escolher aberta, sem recriar os cards (são até 200). */
+let showSelection: () => void = () => {};
+
 function toggle(post: Post): void {
   if (state.selected.has(post.id)) state.selected.delete(post.id);
   else state.selected.set(post.id, post);
-  render();
+  showSelection();
+  scheduleSave();
+}
+
+function markCard(card: HTMLElement, selected: boolean): void {
+  if (card.getAttribute("aria-pressed") === String(selected)) return;
+  card.setAttribute("aria-pressed", String(selected));
+  if (selected) card.append(h("span.tick", {}, "✓"));
+  else card.querySelector(".tick")?.remove();
 }
 
 async function runAuto(): Promise<void> {
@@ -444,14 +454,14 @@ async function runAuto(): Promise<void> {
 }
 
 function resultCard(post: Post, used: Set<number>): HTMLElement {
-  const selected = state.selected.has(post.id);
   const badge = RATING_BADGES[String(post.rating ?? "")];
-  return h("button.card", { type: "button", "aria-pressed": String(selected), onclick: () => toggle(post) },
+  const card = h("button.card", { type: "button", "aria-pressed": "false", onclick: () => toggle(post) },
     // no app Android o pedido da imagem é refeito pelo próprio app (DanbooruWebViewClient)
     h("img", { src: post.preview_file_url ?? "", alt: `#${post.id}`, loading: "lazy" }),
     badge ? h("span.badge", { style: `background:${badge[1]}` }, badge[0]) : null,
-    selected ? h("span.tick", {}, "✓") : null,
     used.has(post.id) ? h("span.used", {}, "já usada") : null);
+  markCard(card, state.selected.has(post.id));
+  return card;
 }
 
 function chooseView(): HTMLElement {
@@ -469,41 +479,52 @@ function chooseView(): HTMLElement {
   });
   const used = usedPosts();
   const label = state.search.query.trim() || state.tags;
+  const cards = state.posts.map((post) => resultCard(post, used));
+  const counter = h("span.hint", {});
+  const clearButton = h("button.button", {
+    type: "button",
+    onclick: () => {
+      state.selected.clear();
+      showSelection();
+      scheduleSave();
+    },
+  }, "Limpar");
+  const frameButton = h("button.button.primary.wide", {
+    type: "button",
+    onclick: () => {
+      state.photos = [];
+      state.editIndex = 0;
+      navigate("enquadrar");
+    },
+  });
+  showSelection = () => {
+    state.posts.forEach((post, i) => markCard(cards[i], state.selected.has(post.id)));
+    counter.textContent = `página ${state.page} · ${state.selected.size} escolhida(s)`;
+    clearButton.disabled = frameButton.disabled = !state.selected.size;
+    frameButton.textContent = `Enquadrar (${state.selected.size})`;
+  };
+  showSelection();
   return h("section.view", {},
     h("header.bar", {},
       h("button.icon", { type: "button", "aria-label": "Voltar", onclick: () => history.back() }, "←"),
-      h("div.title", {}, h("strong", {}, label), h("span.hint", {}, `página ${state.page} · ${state.selected.size} escolhida(s)`))),
+      h("div.title", {}, h("strong", {}, label), counter)),
     h("div.toolbar", {},
       h("label.auto", {}, "★ Auto", countInput),
       h(state.auto ? "button.button.danger" : "button.button.primary", {
         type: "button", disabled: state.loading || !state.posts.length,
         onclick: () => void runAuto(),
       }, state.auto ? "Cancelar" : "Escolher"),
-      h("button.button", {
-        type: "button", disabled: !state.selected.size,
-        onclick: () => {
-          state.selected.clear();
-          render();
-        },
-      }, "Limpar")),
+      clearButton),
     state.posts.length ? null : h("p.hint", { role: "status" }, state.loading ? "Buscando..." : state.emptyReason),
     !state.posts.length && !state.loading && state.searchFailed
       ? h("button.button", { type: "button", onclick: () => void runSearch(state.page) }, "Tentar de novo")
       : null,
-    h("div.grid", {}, ...state.posts.map((post) => resultCard(post, used))),
+    h("div.grid", {}, ...cards),
     h("nav.pager", {},
       h("button.button", { type: "button", disabled: state.loading || state.page <= 1, onclick: () => void runSearch(state.page - 1) }, "← Anterior"),
       h("span", {}, `pág. ${state.page}`),
       h("button.button", { type: "button", disabled: state.loading || state.posts.length < settings.pageSize, onclick: () => void runSearch(state.page + 1) }, "Próxima →")),
-    h("footer.actions", {},
-      h("button.button.primary.wide", {
-        type: "button", disabled: !state.selected.size,
-        onclick: () => {
-          state.photos = [];
-          state.editIndex = 0;
-          navigate("enquadrar");
-        },
-      }, `Enquadrar (${state.selected.size})`)));
+    h("footer.actions", {}, frameButton));
 }
 
 // ── Gerar ───────────────────────────────────────────────────────────────
@@ -585,12 +606,17 @@ function markBuiltUsed(files: PngFile[]): void {
   markUsed(postIdsOf(files));
 }
 
-async function buildAll(grid: HTMLElement): Promise<void> {
-  const run = ++generation;
-  const list = items();
-  const names = customFileNames(list.map((item) => item.name));
+/** Para a geração em andamento e descarta as customs prontas (cor, estilo ou imagens mudaram). */
+function dropBuilt(): number {
   built.length = 0;
   builtPosts.clear();
+  return ++generation;
+}
+
+async function buildAll(grid: HTMLElement): Promise<void> {
+  const run = dropBuilt();
+  const list = items();
+  const names = customFileNames(list.map((item) => item.name));
   for (const url of downloadUrls.splice(0)) URL.revokeObjectURL(url);
   // recortes de imagens que saíram da seleção não servem mais
   const keys = new Set(list.map((item) => item.key));
@@ -621,7 +647,7 @@ async function buildAll(grid: HTMLElement): Promise<void> {
         rendered++;
       }
       const custom = applyBorder(cropped, state.style, state.color, borderMasks);
-      const png = new Blob([(await encodePng(custom)) as BlobPart], { type: "image/png" });
+      const png = new Blob([(await encodeInBackground(custom)) as BlobPart], { type: "image/png" });
       if (run !== generation) return;
       const file = { name: names[index], png };
       built.push(file);
@@ -723,8 +749,9 @@ function frameView(): HTMLElement {
   const list = items();
   state.editIndex = Math.max(0, Math.min(state.editIndex, list.length - 1));
   const item = list[state.editIndex];
+  const source = loadSource(item);
   const editor = createEditor({
-    source: loadSource(item),
+    source,
     framing: state.framings.get(item.key) ?? null,
     overlay: createRaster(rules.border.width, rules.border.height),
     onChange: (framing, sameGesture) => {
@@ -754,6 +781,13 @@ function frameView(): HTMLElement {
       if (editor.element.isConnected) notice.show(`A borda não apareceu: ${error.message}.`, "error");
     });
   refreshOverlay();
+  // deixa a próxima pronta (cabem duas abertas: SOURCES_KEPT); se falhar, ela é baixada ao abrir
+  const next = list[state.editIndex + 1];
+  if (next) {
+    source.then(() => {
+      if (editor.element.isConnected) void loadSource(next).catch(() => {});
+    }, () => {});
+  }
   const go = (delta: number) => {
     state.editIndex += delta;
     render();
@@ -778,6 +812,9 @@ function frameView(): HTMLElement {
 // ── Gerar (continuação) ─────────────────────────────────────────────────
 
 let building: Promise<void> = Promise.resolve();
+
+/** Arrastar no seletor de cor muda a cor dezenas de vezes por segundo: gera quando ela parar. */
+const REBUILD_DELAY_MS = 200;
 
 /** Espera a geração mais recente (trocar cor/estilo no meio começa outra). */
 async function latestBuild(): Promise<void> {
@@ -885,6 +922,12 @@ function generateView(): HTMLElement {
   const rebuild = () => {
     building = buildAll(grid);
   };
+  const rebuildSoon = () => {
+    const run = dropBuilt();
+    // o envio espera por `building`: durante a pausa também, para não sair com a cor antiga
+    building = new Promise((resolve) => setTimeout(resolve, REBUILD_DELAY_MS))
+      .then(() => (run === generation ? buildAll(grid) : undefined));
+  };
   const typed = [state.draft, state.upload].find((saved) => saved?.items === itemsKey());
   const titleInput = h("input", {
     type: "text", value: typed?.title ?? (state.photos.length ? "" : suggestTitle(state.search.query)),
@@ -925,7 +968,7 @@ function generateView(): HTMLElement {
       h("button.icon", { type: "button", "aria-label": "Voltar", onclick: () => history.back() }, "←"),
       h("div.title", {}, h("strong", {}, `${list.length} custom(s)`),
         h("span.hint", {}, "Como você enquadrou (o que não passou pela tela de enquadrar usa o encaixe automático)"))),
-    h("div.toolbar", {}, ...borderControls(rebuild)),
+    h("div.toolbar", {}, ...borderControls(rebuildSoon)),
     h("p.hint#status", {}, ""),
     grid,
     h("section.upload", {},

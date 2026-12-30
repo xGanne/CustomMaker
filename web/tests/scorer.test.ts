@@ -113,4 +113,40 @@ describe("★ Auto em várias páginas", () => {
     expect((await run(red)).posts.map((p) => p.id)).toEqual([1]);
     expect((await run(gray)).posts).toEqual([]);
   });
+
+  it("avalia várias prévias ao mesmo tempo e escolhe as mesmas, na mesma ordem", async () => {
+    const gray: Raster = { width: 4, height: 4, data: new Uint8ClampedArray(64).fill(128) };
+    // notas iguais: só a ordem da busca desempata; as pares são P&B e caem
+    const candidates = Array.from({ length: 14 }, (_, i) => ({ ...post(i + 1, "g", ""), fav_count: 0 }));
+    let running = 0;
+    let peak = 0;
+    const result = await autoSelect({
+      count: 7, firstPage: 1, pageSize: 40, fetchPage: null, firstPosts: candidates, alreadySelected: new Set(),
+      loadPreview: async (candidate) => {
+        peak = Math.max(peak, ++running);
+        await new Promise((resolve) => setTimeout(resolve, (15 - candidate.id) * 2)); // as primeiras chegam por último
+        running--;
+        return candidate.id % 2 ? null : gray;
+      },
+    });
+    expect(result.posts.map((p) => p.id)).toEqual([1, 3, 5, 7, 9, 11, 13]);
+    expect(peak).toBeGreaterThanOrEqual(4);
+    expect(peak).toBeLessThanOrEqual(6);
+  });
+
+  it("cancelar no meio para de baixar prévias e não escolhe nada", async () => {
+    const controller = new AbortController();
+    let loads = 0;
+    const run = autoSelect({
+      count: 20, firstPage: 1, pageSize: 40, fetchPage: null, alreadySelected: new Set(), signal: controller.signal,
+      firstPosts: Array.from({ length: 30 }, (_, i) => post(i + 1, "g")),
+      loadPreview: async () => {
+        if (++loads === 5) controller.abort();
+        await Promise.resolve();
+        return null;
+      },
+    });
+    await expect(run).rejects.toMatchObject({ name: "AbortError" });
+    expect(loads).toBeLessThanOrEqual(6);
+  });
 });

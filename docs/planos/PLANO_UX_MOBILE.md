@@ -13,7 +13,7 @@
 |---|---|---|---|---|
 | M1 | Navegação e avisos | 1–3 | Pequeno | Pronta (`efd779f`, `df6f19f`, `ed0e655`); falta conferir no celular |
 | M2 | Não perder o trabalho | 4–6 | Médio | Pronta (`7f2b005`, `593632a`, `bccdf7e`); falta conferir no celular |
-| M3 | Desempenho | 7–11 | Pequeno/Médio | A fazer |
+| M3 | Desempenho | 7–11 | Pequeno/Médio | Pronta (`7c89ee3`, `3c07354`, `927c824`, `df06b38`, `4caec6c`); falta conferir no celular |
 | M4 | Seleção e borda | 12–14 | Médio | A fazer |
 | M5 | Acabamento e distribuição | 15–20 | Médio | A fazer |
 
@@ -129,7 +129,7 @@ corrompidos), `framing.test.ts` e um teste dos nomes.
 | # | Item | Fazer |
 |---|---|---|
 | 15 | Toque e foco — P [C nos links] | Estado pressionado e foco visível em todos os controles; "Compartilhar" de cada custom com ao menos 44 px (hoje 32) |
-| 16 | Textos — P [C] | Tirar "Tempo médio... ms" da tela; encurtar o subtítulo de Gerar; dica dos gestos só nas primeiras vezes |
+| 16 | Textos — P [C] | Tirar "Tempo médio... ms" da tela; encurtar o subtítulo de Gerar; dica dos gestos só nas primeiras vezes; o aviso do ★ Auto manda tocar em "Gerar", mas o botão é "Enquadrar" |
 | 17 | Salvar na galeria — M [L] | Botão próprio, além de Compartilhar. Exige plugin ou código nativo com MediaStore: avaliar antes o plugin e as permissões por versão do Android |
 | 18 | Site — P [C] | No navegador, destacar "Usar fotos do celular" e um botão "Baixar o app"; não oferecer uma busca que não funciona |
 | 19 | Versão nova e README — P [L] | Avisar com link quando houver APK mais novo; seção do Android no README, com instalação |

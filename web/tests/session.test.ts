@@ -13,6 +13,7 @@ vi.mock("../src/core/images", () => {
   return { fetchImage: imagem, decodeImage: imagem };
 });
 vi.mock("../src/core/render-client", () => ({
+  encodeInBackground: () => Promise.resolve(new Uint8Array(1)),
   renderInBackground: () => Promise.resolve({ width: 225, height: 350, data: new Uint8ClampedArray(225 * 350 * 4) }),
 }));
 vi.mock("../src/core/borders", () => ({ loadMasks: () => ({}), applyBorder: (raster: unknown) => raster }));
