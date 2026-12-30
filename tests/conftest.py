@@ -1,5 +1,8 @@
 """Configuração comum dos testes."""
+import gc
 import os
+import sys
+import unittest
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -31,8 +34,29 @@ def _export_pool_in_threads(request):
         BatchController.executor_factory = original
 
 
+_modules_at_freeze = 0
+
+
+def _collect_previous_test():
+    """Recolhe as janelas do teste anterior, que só agora ninguém mais segura.
+
+    Uma coleta percorre todos os objetos vivos, e quase todos são de bibliotecas
+    (Qt, OpenCV, IA): era boa parte do tempo da suíte. Congelados, eles ficam de
+    fora. Congelar só quando entram muitos módulos novos, e nunca a cada teste:
+    objetos de teste ainda vivos ficariam presos, com as imagens deles.
+    """
+    global _modules_at_freeze
+    if len(sys.modules) - _modules_at_freeze < 50:
+        gc.collect()
+        return
+    _modules_at_freeze = len(sys.modules)
+    gc.unfreeze()
+    gc.collect()
+    gc.freeze()
+
+
 @pytest.fixture(autouse=True)
-def _flush_deferred_qt_deletes():
+def _flush_deferred_qt_deletes(request):
     """Destrói ao fim de cada teste os objetos Qt marcados com deleteLater().
 
     Sem um loop de eventos rodando (como nos testes), os deleteLater() de
@@ -41,7 +65,12 @@ def _flush_deferred_qt_deletes():
     antigos ainda ligados a eles (crash intermitente em test_session). Aqui a
     destruição acontece num ponto controlado, no teste que criou os objetos.
     """
+    _collect_previous_test()
     yield
+    if isinstance(request.instance, unittest.TestCase):
+        # setUp, tearDown e cleanups já rodaram: sem isto o objeto do teste segura
+        # self.window e as imagens dela durante os testes seguintes
+        vars(request.instance).clear()
     try:
         from src.qt.compat import QT_AVAILABLE
         if not QT_AVAILABLE:
@@ -53,7 +82,6 @@ def _flush_deferred_qt_deletes():
         # aqui, na GUI thread — e não pelo coletor rodando por acaso numa thread
         # de trabalho do teste seguinte (destruir QObject fora da thread dele
         # corrompe o heap)
-        import gc
         gc.collect()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
         QCoreApplication.processEvents()
