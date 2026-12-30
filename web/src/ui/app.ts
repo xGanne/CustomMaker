@@ -29,7 +29,7 @@ import { newerVersion } from "../core/update";
 import { markUsed, usedPosts } from "../core/used-posts";
 import { h, store } from "./dom";
 import { createEditor } from "./editor";
-import { appVersion, copyText, handleBackButton, shareNative, type PngFile } from "./native";
+import { appVersion, copyText, handleBackButton, saveToGallery, shareNative, type PngFile } from "./native";
 import { createNotice } from "./notice";
 import { createScrollMemory } from "./scroll";
 
@@ -1050,6 +1050,42 @@ async function latestBuild(): Promise<void> {
   }
 }
 
+let saving = false;
+
+/** Salva na galeria todas as customs desta tela, uma por vez; para na primeira falha. */
+async function saveAll(): Promise<void> {
+  if (saving) return;
+  saving = true;
+  try {
+    notice.show("Terminando de gerar as customs...", "progress");
+    await latestBuild();
+    if (currentView() !== "gerar") return; // saiu da tela: a geração parou no meio
+    const files = [...built];
+    if (!files.length) {
+      notice.show("Nenhuma custom pronta para salvar.", "error");
+      return;
+    }
+    const ids = files.map((file) => builtPosts.get(file)); // antes: uma geração nova limpa o mapa
+    let saved = 0;
+    let problem = "";
+    for (const file of files) {
+      if (currentView() === "gerar") notice.show(`Salvando ${saved + 1} de ${files.length}...`, "progress");
+      try {
+        await saveToGallery(file);
+        saved++;
+      } catch (error) {
+        problem = (error as Error).message || "falha ao gravar";
+        break;
+      }
+    }
+    markUsed(ids.slice(0, saved).filter((id): id is number => id !== undefined));
+    if (problem) notice.show(`${saved} de ${files.length} customs salvas na galeria. Parou: ${problem}.`, "error");
+    else notice.show(`${plural(saved, "custom salva", "customs salvas")} na galeria, em Imagens › CustomMaker.`);
+  } finally {
+    saving = false;
+  }
+}
+
 function itemsKey(): string {
   return items().map((item) => item.key).join("|");
 }
@@ -1194,6 +1230,8 @@ function generateView(): HTMLElement {
       h("div.title", {}, h("strong", {}, `${list.length} custom(s)`))),
     h("div.toolbar", {}, ...borderControls(rebuildSoon)),
     h("p.hint#status", {}, ""),
+    // no navegador o rodapé já tem "Baixar"
+    isNativeApp() ? h("button.button.wide.save", { type: "button", onclick: () => void saveAll() }, "Salvar na galeria") : null,
     grid,
     h("section.upload", {},
       h("label.field.wide", {}, "Nome da custom no Mudae", titleInput),

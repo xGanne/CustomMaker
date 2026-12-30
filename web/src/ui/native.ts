@@ -7,6 +7,7 @@
  */
 import { App } from "@capacitor/app";
 import { Clipboard } from "@capacitor/clipboard";
+import { registerPlugin } from "@capacitor/core";
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 
@@ -55,6 +56,14 @@ export async function shareNative(files: PngFile[]): Promise<void> {
     preparing = false;
   }
   await Share.share({ title: files.length === 1 ? files[0].name : `${files.length} customs`, files: uris });
+}
+
+/** android/.../GalleryPlugin.java */
+const Gallery = registerPlugin<{ save(file: { name: string; data: string }): Promise<void> }>("Gallery");
+
+/** Grava um PNG na galeria, em Imagens/CustomMaker. */
+export async function saveToGallery(file: PngFile): Promise<void> {
+  await Gallery.save({ name: file.name, data: await toBase64(file.png) });
 }
 
 /** Copia texto (no app pelo Android; no navegador pela API da web). */

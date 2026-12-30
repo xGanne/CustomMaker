@@ -202,3 +202,50 @@ describe("versão nova do app", () => {
     expect(publishedVersion(notas)).toBe("1.0.42");
   });
 });
+
+describe("salvar na galeria", () => {
+  const nomes = () => celular.salvar.mock.calls.map(([arquivo]) => arquivo.name);
+
+  it("salva todas, avisa onde estão e conta como usadas", async () => {
+    await abrir();
+    await gerar(3);
+    await tocar("Salvar na galeria");
+    await pausa(40);
+    expect(nomes()).toEqual(["1_custom.png", "2_custom.png", "3_custom.png"]);
+    expect(aviso()).toContain("3 customs salvas");
+    await ir("escolher");
+    expect(document.querySelectorAll(".used")).toHaveLength(3);
+  });
+
+  it("parou no meio: diz quantas foram salvas e por quê", async () => {
+    celular.salvar.mockResolvedValueOnce({}).mockRejectedValue(new Error("sem espaço"));
+    await abrir();
+    await gerar(3);
+    await tocar("Salvar na galeria");
+    await pausa(40);
+    expect(nomes()).toHaveLength(2);
+    expect(aviso()).toContain("1 de 3");
+    expect(aviso()).toContain("sem espaço");
+  });
+
+  it("toque repetido não salva em dobro", async () => {
+    await abrir();
+    await gerar(2);
+    achar("Salvar na galeria")!.click();
+    achar("Salvar na galeria")!.click();
+    await pausa(60);
+    expect(nomes()).toHaveLength(2);
+  });
+
+  it("no site o botão não aparece (lá existe Baixar)", async () => {
+    celular.app = false;
+    await abrir();
+    const campo = $<HTMLInputElement>("input[type=file]")!;
+    Object.defineProperty(campo, "files", { value: [new File(["x"], "a.png")] });
+    campo.dispatchEvent(new Event("change"));
+    await pausa();
+    await ir("gerar");
+    expect(achar("Salvar na galeria")).toBeUndefined();
+    expect(achar("Baixar")).toBeDefined();
+  });
+});

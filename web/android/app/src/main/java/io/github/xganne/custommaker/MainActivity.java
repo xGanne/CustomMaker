@@ -22,6 +22,7 @@ public class MainActivity extends BridgeActivity {
                 // sem cache: tudo continua funcionando, só baixa de novo
             }
         }
+        registerPlugin(GalleryPlugin.class); // antes do super.onCreate, que liga os plugins
         super.onCreate(savedInstanceState);
         // busca e imagens do Danbooru saem do app, não do navegador interno
         // (ver DanbooruWebViewClient)

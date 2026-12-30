@@ -736,6 +736,10 @@ a.button {
 
 /* ── customs geradas ───────────────────────────────────────── */
 
+.save {
+  margin-bottom: 12px;
+}
+
 .customs {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
