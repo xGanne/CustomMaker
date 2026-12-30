@@ -21,6 +21,8 @@ on:
       - '!.github/workflows/android.yml'
   pull_request:
     paths: *caminhos
+  # botão "Run workflow" na aba Actions: testes + exe, para conferir o exe quando quiser
+  workflow_dispatch:
 
 # um push novo cancela a execução anterior ainda em andamento na mesma branch
 concurrency:
@@ -77,10 +79,37 @@ jobs:
         if: failure()
         run: python .github/scripts/annotate_failures.py test-report.xml pytest-output.txt
 
+  precisa-exe:
+    # Montar o exe leva mais que o dobro do tempo dos testes, e ele só chega às pessoas
+    # numa versão. Monta em tag, a pedido, ou quando muda algo do empacotamento.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      montar: ${{ steps.decidir.outputs.montar }}
+    steps:
+      - id: decidir
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENTO: ${{ github.event_name }}
+          ANTES: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DEPOIS: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          montar=true
+          # sem conseguir comparar (branch nova, falha da API, lista cortada em 300), monta
+          if [ "$EVENTO" != workflow_dispatch ] && [ "$GITHUB_REF_TYPE" != tag ] \
+            && arquivos=$(gh api "repos/$GITHUB_REPOSITORY/compare/$ANTES...$DEPOIS" --jq '.files[].filename') \
+            && [ "$(wc -l <<< "$arquivos")" -lt 300 ] \
+            && ! grep -qE '^(requirements\.txt|pyproject\.toml|CustomMaker\.spec|main\.py|assets/.*|\.github/workflows/tests\.yml)$' <<< "$arquivos"; then
+            montar=false
+          fi
+          echo "montar=$montar" | tee -a "$GITHUB_OUTPUT"
+
   exe:
     # Empacota o CustomMaker.exe e roda o autoteste nele: valida o que só
     # quebra no executável (pool de processos, assets e traduções embutidos).
     # Roda junto com os testes; só a Release espera os dois.
+    needs: precisa-exe
+    if: needs.precisa-exe.outputs.montar == 'true'
     runs-on: windows-latest
     timeout-minutes: 25
     env:
@@ -179,7 +208,7 @@ jobs:
   release:
     # tag v<versão>: confere com src/version.py e publica a Release com o exe já testado
     # (o app consulta a última Release para avisar de versão nova)
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [pytest, exe]
     runs-on: ubuntu-latest
     timeout-minutes: 10
