@@ -125,6 +125,9 @@ li{{margin:6px 0}}.ok{{color:#a6e3a1}}.ruim{{color:#f38ba8;font-weight:700}}img{
 
 
 def main():
+    # a página de código do Windows pode não ter acentos, e o print pararia no meio
+    for saida in (sys.stdout, sys.stderr):
+        saida.reconfigure(encoding="utf-8", errors="replace")
     if len(sys.argv) != 2:
         falhar("uso: python print.py <config.json>")
     config = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
