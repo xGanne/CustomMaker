@@ -1,7 +1,29 @@
 import { describe, expect, it } from "vitest";
 
 import { autoFit } from "../src/core/autofit";
-import { BORDA_POS, fitFraming, framingKey, MAX_ZOOM, MIN_ZOOM, pan, rounded, zoomAt } from "../src/core/framing";
+import { BORDA_POS, createFramingHistory, fitFraming, framingKey, MAX_ZOOM, MIN_ZOOM, pan, rounded, zoomAt } from "../src/core/framing";
+
+describe("desfazer", () => {
+  const em = (x: number) => ({ pos: [x, 0] as [number, number], size: [300, 450] as [number, number] });
+
+  it("volta um passo por vez, separado por imagem", () => {
+    const history = createFramingHistory();
+    history.push("a", em(1));
+    history.push("a", em(2));
+    history.push("b", em(9));
+    expect(history.pop("a")).toEqual(em(2));
+    expect(history.pop("a")).toEqual(em(1));
+    expect(history.has("a")).toBe(false);
+    expect(history.pop("a")).toBeUndefined();
+    expect(history.has("b")).toBe(true);
+  });
+
+  it("guarda só os últimos passos", () => {
+    const history = createFramingHistory(2);
+    for (const x of [1, 2, 3]) history.push("a", em(x));
+    expect([history.pop("a"), history.pop("a"), history.pop("a")]).toEqual([em(3), em(2), undefined]);
+  });
+});
 
 describe("enquadramento", () => {
   it("o encaixe automático é o mesmo auto fit do PC", () => {

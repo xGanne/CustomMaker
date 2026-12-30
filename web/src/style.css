@@ -444,6 +444,40 @@ h1 {
   justify-content: space-between;
 }
 
+.resume {
+  margin: 12px 0 4px;
+  padding: 14px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+
+.resume h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.resume p {
+  margin: 6px 0 12px;
+}
+
+.resume summary {
+  min-height: 44px;
+  line-height: 44px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resume .upload-result {
+  margin: 0 0 12px;
+}
+
+.resume .command pre {
+  background: var(--bg);
+}
+
 .actions.split {
   display: flex;
   gap: 10px;

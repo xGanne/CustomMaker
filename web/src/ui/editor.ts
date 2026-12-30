@@ -18,8 +18,8 @@ export interface EditorOptions {
   framing: Framing | null;
   /** borda (225x350, transparente no meio) já na cor e estilo atuais */
   overlay: Raster;
-  /** chamado ao fim de cada gesto, com o enquadramento novo */
-  onChange: (framing: Framing) => void;
+  /** chamado ao fim de cada gesto; `sameGesture` = continua o anterior (roda do mouse girando) */
+  onChange: (framing: Framing, sameGesture: boolean) => void;
   onError?: (message: string) => void;
 }
 
@@ -28,10 +28,13 @@ export interface Editor {
   setOverlay: (overlay: Raster) => void;
   /** volta ao encaixe automático */
   fit: () => void;
+  /** mostra um enquadramento já conhecido (desfazer), sem chamar onChange */
+  show: (framing: Framing) => void;
 }
 
 const DOUBLE_TAP_MS = 300;
 const TAP_SLOP_PX = 10;
+const WHEEL_PAUSE_MS = 400;
 
 export function createEditor(options: EditorOptions): Editor {
   const { width: W, height: H } = rules.border;
@@ -46,6 +49,7 @@ export function createEditor(options: EditorOptions): Editor {
   let scale = 1;
   let frameLeft = 0;
   let frameTop = 0;
+  let lastWheelAt = -Infinity;
 
   function drawOverlay(overlay: Raster): void {
     overlayCanvas.getContext("2d")?.putImageData(new ImageData(overlay.data, overlay.width, overlay.height), 0, 0);
@@ -75,8 +79,14 @@ export function createEditor(options: EditorOptions): Editor {
     image.style.transform = `translate(${frameLeft + (x - BORDA_POS[0]) * scale}px, ${frameTop + (y - BORDA_POS[1]) * scale}px)`;
   }
 
-  function commit(): void {
-    if (framing) options.onChange(framing);
+  function commit(sameGesture = false): void {
+    if (framing) options.onChange(framing, sameGesture);
+  }
+
+  function show(known: Framing): void {
+    framing = known;
+    lastWheelAt = -Infinity; // girar a roda depois de desfazer é um passo novo
+    place();
   }
 
   function fit(): void {
@@ -160,7 +170,9 @@ export function createEditor(options: EditorOptions): Editor {
     const [cx, cy] = toCustom(event.clientX, event.clientY);
     framing = zoomAt(framing, Math.exp(-event.deltaY * 0.0015), cx, cy, fitWidth);
     place();
-    commit(); // a cada passo: clicar em "Gerar" logo depois não perde o último zoom
+    const sameGesture = event.timeStamp - lastWheelAt < WHEEL_PAUSE_MS;
+    lastWheelAt = event.timeStamp;
+    commit(sameGesture); // a cada passo: clicar em "Gerar" logo depois não perde o último zoom
   }, { passive: false });
 
   // ── imagem ──────────────────────────────────────────────────────────
@@ -188,5 +200,5 @@ export function createEditor(options: EditorOptions): Editor {
   new ResizeObserver(layout).observe(stage);
   drawOverlay(options.overlay);
 
-  return { element: stage, setOverlay: drawOverlay, fit };
+  return { element: stage, setOverlay: drawOverlay, fit, show };
 }

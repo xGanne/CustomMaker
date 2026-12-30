@@ -14,9 +14,10 @@ import {
   type Post,
   type SearchOptions,
 } from "../core/danbooru";
-import { BORDA_POS, fitFraming, framingKey, rounded, type Framing } from "../core/framing";
+import { BORDA_POS, createFramingHistory, fitFraming, framingKey, rounded, type Framing } from "../core/framing";
 import { decodeImage, fetchImage } from "../core/images";
 import { isNativeApp } from "../core/network";
+import { customFileNames } from "../core/names";
 import { encodePng } from "../core/png";
 import { createRaster, type Raster } from "../core/raster";
 import { renderInBackground } from "../core/render-client";
@@ -24,6 +25,7 @@ import { rules, type BorderStyle } from "../core/rules";
 import { ImgChestAuthError, uploadCustoms } from "../core/imgchest";
 import { mudaeCommands, suggestTitle } from "../core/mudae";
 import { autoSelect, parseAvoidTags } from "../core/scorer";
+import { packSession, readSession, type SessionData, type SessionView } from "../core/session";
 import { markUsed, usedPosts } from "../core/used-posts";
 import { h, store } from "./dom";
 import { createEditor } from "./editor";
@@ -73,6 +75,10 @@ const state = {
   color: store.get<string>("color", "#89b4fa"),
   /** por que a grade está vazia (nada encontrado, erro na busca) */
   emptyReason: "",
+  /** a última busca falhou (sem internet...): a grade vazia oferece tentar de novo */
+  searchFailed: false,
+  /** seleção retomada de outra vez: a grade é buscada quando a tela Escolher abrir */
+  gridPending: false,
   auto: null as AbortController | null,
   autoCount: store.get<number>("autoCount", 10),
   /** muda a cada busca nova: resultado (de busca ou Auto) de uma busca anterior é descartado */
@@ -84,6 +90,10 @@ const state = {
   draft: null as { items: string; title: string } | null,
   /** último envio ao ImgChest (ou o que está em andamento), das imagens em `items` */
   upload: null as UploadState | null,
+  /** última tela de trabalho aberta (para continuar nela) */
+  lastView: "escolher" as SessionView,
+  /** trabalho de outra vez que a pessoa ainda não decidiu se continua */
+  resume: null as SessionData | null,
 };
 
 interface UploadState {
@@ -132,6 +142,96 @@ function setBuildStatus(text: string): void {
   if (line) line.textContent = text;
 }
 
+// ── Continuar de onde parou ─────────────────────────────────────────────
+
+const SAVE_DELAY_MS = 300;
+let saveTimer = 0;
+
+/** Grava daqui a pouco: vários toques seguidos viram uma gravação só. */
+function scheduleSave(): void {
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(saveNow, SAVE_DELAY_MS);
+}
+
+function saveNow(): void {
+  window.clearTimeout(saveTimer);
+  if (state.resume) {
+    if (!items().length) return; // nada novo escolhido: o de antes continua valendo
+    state.resume = null;
+  }
+  const { upload } = state;
+  store.set("session", packSession({
+    search: state.search,
+    tags: state.tags,
+    page: state.page,
+    posts: [...state.selected.values()],
+    photos: state.photos.length,
+    framings: state.framings,
+    editIndex: state.photos.length ? 0 : state.editIndex,
+    view: state.photos.length ? "escolher" : state.lastView,
+    draft: state.draft,
+    upload: upload && { items: upload.items, title: upload.title, links: upload.links, errors: upload.errors, running: Boolean(upload.running) },
+  }));
+}
+
+/** Volta à tela em que a pessoa estava, com o caminho até ela no botão "voltar". */
+function resumeSession(saved: SessionData): void {
+  // uma busca ou Auto que esteja no ar é de outro trabalho
+  state.searchId++;
+  state.auto?.abort();
+  state.auto = null;
+  searchAbort?.abort();
+  searchAbort = null;
+  Object.assign(state, {
+    resume: null,
+    search: saved.search,
+    tags: saved.tags || buildTags(saved.search),
+    page: saved.page,
+    posts: [],
+    loading: false,
+    gridPending: true,
+    selected: new Map(saved.posts.map((post) => [post.id, post])),
+    photos: [],
+    framings: saved.framings,
+    editIndex: saved.editIndex,
+    draft: saved.draft,
+  });
+  const path: SessionView[] = ["escolher", "enquadrar", "gerar"];
+  for (const view of path.slice(0, path.indexOf(saved.view))) history.pushState(null, "", `#${view}`);
+  navigate(saved.view);
+}
+
+function discardSession(): void {
+  state.resume = null;
+  state.upload = null;
+  saveNow();
+  render();
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Cartão da tela inicial com o que ficou da última vez. */
+function resumeCard(saved: SessionData): HTMLElement {
+  const { posts, photos, upload } = saved;
+  const query = saved.search.query.trim();
+  return h("section.resume", {},
+    h("h2", {}, posts.length ? "Continuar de onde parou?" : "Da última vez"),
+    posts.length
+      ? h("p", {}, `${plural(posts.length, "imagem escolhida", "imagens escolhidas")}${query ? ` de ${query}` : ""}.`)
+      : null,
+    photos
+      ? h("p", {}, `Você usava ${plural(photos, "foto", "fotos")} do celular. Fotos não ficam guardadas: escolha de novo.`)
+      : null,
+    upload
+      ? h("details", { open: !upload.links.length || !posts.length },
+        h("summary", {}, `Último envio: ${upload.title}`),
+        uploadResult(upload.title, upload.links, upload.errors))
+      : null,
+    h("div.toolbar", {},
+      posts.length ? h("button.button.primary", { type: "button", onclick: () => resumeSession(saved) }, "Continuar") : null,
+      h("button.button", { type: "button", onclick: discardSession }, posts.length ? "Começar de novo" : "Dispensar")));
+}
+
 // ── Buscar ──────────────────────────────────────────────────────────────
 
 let suggestAbort: AbortController | null = null;
@@ -162,6 +262,7 @@ async function runSearch(page: number): Promise<void> {
   // com a grade vazia, o "Buscando..." aparece no lugar dela
   if (state.posts.length) notice.show(`Buscando a página ${page}...`, "progress");
   let problem = "";
+  let failed = false;
   try {
     const posts = await searchPosts(state.tags, page, settings.pageSize, controller.signal);
     if (controller.signal.aborted) return;
@@ -174,13 +275,16 @@ async function runSearch(page: number): Promise<void> {
     if (!posts.length) problem = "Nenhum resultado. Tente outras tags ou outra classificação.";
   } catch (error) {
     if (controller.signal.aborted) return; // trocada por outra busca
+    failed = true;
     problem = error instanceof DanbooruError ? error.message : `Erro na busca: ${(error as Error).message}`;
   } finally {
     if (searchAbort === controller) {
       searchAbort = null;
       state.loading = false;
       state.emptyReason = problem;
-      render();
+      state.searchFailed = failed;
+      // em outra tela não há o que atualizar, e redesenhar cortaria o gesto de enquadrar
+      if (currentView() === "escolher") render();
       notice.clear("progress");
       if (problem && state.posts.length && currentView() === "escolher") notice.show(problem, "error");
     }
@@ -202,6 +306,7 @@ async function startSearch(): Promise<void> {
   store.set("recent", [state.search.query.trim(), ...recent].slice(0, 10));
   state.selected.clear();
   state.posts = [];
+  state.gridPending = false;
   navigate("escolher");
   await runSearch(1);
 }
@@ -239,6 +344,7 @@ function searchView(): HTMLElement {
       h("button.icon", { type: "button", "aria-label": "Configurações", onclick: () => navigate("config") }, "⚙")),
     h("header", {},
       h("p.hint", {}, "Busque no Danbooru, escolha as imagens e gere as customs do Mudae.")),
+    state.resume ? resumeCard(state.resume) : null,
     h("form.search", {
       onsubmit: (event: Event) => {
         event.preventDefault();
@@ -381,6 +487,9 @@ function chooseView(): HTMLElement {
         },
       }, "Limpar")),
     state.posts.length ? null : h("p.hint", { role: "status" }, state.loading ? "Buscando..." : state.emptyReason),
+    !state.posts.length && !state.loading && state.searchFailed
+      ? h("button.button", { type: "button", onclick: () => void runSearch(state.page) }, "Tentar de novo")
+      : null,
     h("div.grid", {}, ...state.posts.map((post) => resultCard(post, used))),
     h("nav.pager", {},
       h("button.button", { type: "button", disabled: state.loading || state.page <= 1, onclick: () => void runSearch(state.page - 1) }, "← Anterior"),
@@ -479,6 +588,7 @@ function markBuiltUsed(files: PngFile[]): void {
 async function buildAll(grid: HTMLElement): Promise<void> {
   const run = ++generation;
   const list = items();
+  const names = customFileNames(list.map((item) => item.name));
   built.length = 0;
   builtPosts.clear();
   for (const url of downloadUrls.splice(0)) URL.revokeObjectURL(url);
@@ -513,7 +623,7 @@ async function buildAll(grid: HTMLElement): Promise<void> {
       const custom = applyBorder(cropped, state.style, state.color, borderMasks);
       const png = new Blob([(await encodePng(custom)) as BlobPart], { type: "image/png" });
       if (run !== generation) return;
-      const file = { name: `${item.name}_custom.png`, png };
+      const file = { name: names[index], png };
       built.push(file);
       if (item.post) builtPosts.set(file, item.post.id);
       const canvas = h("canvas", { width: custom.width, height: custom.height });
@@ -607,6 +717,8 @@ function borderOverlay(borderMasks: BorderMasks): Raster {
   return applyBorder(createRaster(rules.border.width, rules.border.height), state.style, state.color, borderMasks);
 }
 
+const framingHistory = createFramingHistory();
+
 function frameView(): HTMLElement {
   const list = items();
   state.editIndex = Math.max(0, Math.min(state.editIndex, list.length - 1));
@@ -615,9 +727,27 @@ function frameView(): HTMLElement {
     source: loadSource(item),
     framing: state.framings.get(item.key) ?? null,
     overlay: createRaster(rules.border.width, rules.border.height),
-    onChange: (framing) => state.framings.set(item.key, framing),
+    onChange: (framing, sameGesture) => {
+      const previous = state.framings.get(item.key);
+      // sem anterior é o encaixe automático ao abrir a imagem: não há para onde voltar
+      if (previous && !sameGesture && framingKey(previous) !== framingKey(framing)) framingHistory.push(item.key, previous);
+      undo.disabled = !framingHistory.has(item.key);
+      state.framings.set(item.key, framing);
+      scheduleSave();
+    },
     onError: (message) => notice.show(message, "error"),
   });
+  const undo = h("button.button", {
+    type: "button", disabled: !framingHistory.has(item.key),
+    onclick: () => {
+      const previous = framingHistory.pop(item.key);
+      undo.disabled = !framingHistory.has(item.key);
+      if (!previous) return;
+      state.framings.set(item.key, previous);
+      editor.show(previous);
+      scheduleSave();
+    },
+  }, "Desfazer");
   const refreshOverlay = () => void masks()
     .then((m) => editor.setOverlay(borderOverlay(m)))
     .catch((error: Error) => {
@@ -635,7 +765,8 @@ function frameView(): HTMLElement {
         h("span.hint", {}, "Arraste para mover · dois dedos para zoom · toque duplo para encaixar"))),
     editor.element,
     h("div.toolbar", {}, ...borderControls(refreshOverlay),
-      h("button.button", { type: "button", onclick: () => editor.fit() }, "Encaixar")),
+      h("button.button", { type: "button", onclick: () => editor.fit() }, "Encaixar"),
+      undo),
     h("nav.pager", {},
       h("button.button", { type: "button", disabled: state.editIndex <= 0, onclick: () => go(-1) }, "◀ Anterior"),
       h("span", {}, `${state.editIndex + 1}/${list.length}`),
@@ -690,6 +821,7 @@ async function sendToImgChest(title: string): Promise<void> {
   const controller = new AbortController();
   const upload: UploadState = { items: itemsKey(), title, links: [], errors: [], running: controller, progress: "" };
   state.upload = upload;
+  saveNow(); // se o app fechar no meio, o envio aparece como interrompido
   showUpload();
   uploadProgress(upload, "Terminando de gerar as customs para enviar...");
   let outcome: Parameters<typeof notice.show>;
@@ -716,6 +848,7 @@ async function sendToImgChest(title: string): Promise<void> {
     outcome = [message, "error", error instanceof ImgChestAuthError ? openSettings : undefined];
   }
   upload.running = null;
+  saveNow();
   showUpload(true);
   if (showingUpload(upload)) notice.show(...outcome);
 }
@@ -758,6 +891,7 @@ function generateView(): HTMLElement {
     placeholder: "Nome do personagem no Mudae", autocapitalize: "words", enterkeyhint: "send",
     oninput: () => {
       state.draft = { items: itemsKey(), title: titleInput.value };
+      scheduleSave();
     },
   });
   const result = h("div", {});
@@ -869,7 +1003,15 @@ const scroll = createScrollMemory();
 
 function render(): void {
   if (["gerar", "enquadrar"].includes(currentView()) && !items().length) history.replaceState(null, "", "#busca");
+  // página recarregada em Escolher: sem busca nenhuma, não há grade para mostrar
+  if (currentView() === "escolher" && !state.tags) history.replaceState(null, "", "#busca");
   const view = currentView();
+  if (view === "escolher" && state.gridPending) {
+    state.gridPending = false;
+    void runSearch(state.page); // já desenha a tela
+    return;
+  }
+  if (view === "escolher" || view === "enquadrar" || view === "gerar") state.lastView = view;
   if (scroll.beforeRender()) notice.clear(); // tela nova: o aviso era da anterior
   if (view !== "gerar") generation++; // saiu da tela: para de gerar
   const screens: Record<View, () => HTMLElement> = {
@@ -883,6 +1025,7 @@ function render(): void {
   notice.element.classList.toggle("above-actions", root.querySelector(".actions") !== null);
   // outra página ou outra busca é outro conteúdo, mesmo sem trocar de tela
   scroll.afterRender(view === "escolher" ? `escolher:${state.searchId}:${state.page}` : view);
+  scheduleSave();
 }
 
 export function startApp(): void {
@@ -895,6 +1038,11 @@ export function startApp(): void {
   });
   window.addEventListener("error", (event) => notice.show(`Erro inesperado: ${event.message}`, "error"));
   if (isNativeApp()) handleBackButton();
+  // saiu do app ou trocou de aba: pode ser a última chance de gravar
+  window.addEventListener("visibilitychange", saveNow);
+  window.addEventListener("pagehide", saveNow);
+  state.resume = readSession(store.get<unknown>("session", null));
+  if (state.resume?.upload) state.upload = { ...state.resume.upload, running: null, progress: "" };
   const params = new URLSearchParams(location.search);
   // ?q=tags abre já buscando (links de busca); ?auto=N roda o ★ Auto em seguida
   const query = params.get("q");
