@@ -71,3 +71,37 @@ describe("marcar uma miniatura", () => {
     expect(achar(/^Limpar$/).disabled).toBe(true);
   });
 });
+
+async function enquadrar(quantas: number): Promise<void> {
+  cards().slice(0, quantas).forEach((_, i) => cards()[i].click());
+  await tocar(/^Enquadrar/);
+}
+const baixadas = () => rede.fetchImage.mock.calls.map(([url]) => Number(/(\d+)\.jpg/.exec(url)![1]));
+
+describe("próxima imagem", () => {
+  it("é baixada enquanto a atual está na tela, uma só à frente", async () => {
+    await enquadrar(4);
+    expect(baixadas()).toEqual([1, 2]);
+    await tocar(/^Próxima/);
+    expect(baixadas()).toEqual([1, 2, 3]); // a 2 já estava aberta
+  });
+
+  it("só começa depois que a atual abriu", async () => {
+    let abrir: (imagem: unknown) => void = () => {};
+    rede.fetchImage.mockReturnValueOnce(new Promise((resolve) => (abrir = resolve)));
+    await enquadrar(3);
+    expect(baixadas()).toEqual([1]);
+    abrir(imagem);
+    await pausa();
+    expect(baixadas()).toEqual([1, 2]);
+  });
+
+  it("falhou antes da hora: não avisa, e é baixada de novo ao abrir", async () => {
+    rede.fetchImage.mockResolvedValueOnce(imagem).mockRejectedValueOnce(new Error("sem internet"));
+    await enquadrar(2);
+    expect($("#aviso:not([hidden])")).toBeNull();
+    await tocar(/^Próxima/);
+    expect(baixadas()).toEqual([1, 2, 2]);
+    expect($(".stage-hint")).toBeNull();
+  });
+});

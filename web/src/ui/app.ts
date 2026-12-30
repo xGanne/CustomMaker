@@ -745,8 +745,9 @@ function frameView(): HTMLElement {
   const list = items();
   state.editIndex = Math.max(0, Math.min(state.editIndex, list.length - 1));
   const item = list[state.editIndex];
+  const source = loadSource(item);
   const editor = createEditor({
-    source: loadSource(item),
+    source,
     framing: state.framings.get(item.key) ?? null,
     overlay: createRaster(rules.border.width, rules.border.height),
     onChange: (framing, sameGesture) => {
@@ -776,6 +777,13 @@ function frameView(): HTMLElement {
       if (editor.element.isConnected) notice.show(`A borda não apareceu: ${error.message}.`, "error");
     });
   refreshOverlay();
+  // deixa a próxima pronta (cabem duas abertas: SOURCES_KEPT); se falhar, ela é baixada ao abrir
+  const next = list[state.editIndex + 1];
+  if (next) {
+    source.then(() => {
+      if (editor.element.isConnected) void loadSource(next).catch(() => {});
+    }, () => {});
+  }
   const go = (delta: number) => {
     state.editIndex += delta;
     render();
