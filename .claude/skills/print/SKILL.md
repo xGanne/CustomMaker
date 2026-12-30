@@ -73,6 +73,19 @@ principal.
 | `tela` (`escolher`, `gerar`, `config`...) | `{"tela": "config"}` |
 | `voltar`, `recarregar`, `rolar`, `tamanho`, `esperar` | `{"recarregar": true}`, `{"rolar": "fim"}` |
 | `js` (o que os outros não cobrem) | `{"js": "document.activeElement.blur()"}` |
+| `imgchest` (`recusar` ou `aceitar` o token) | `{"imgchest": "recusar"}` |
+| `conferir` (condição em JS, com espera de 2 s) | `{"conferir": {"diz": "abre no topo", "js": "scrollY === 0"}}` |
+
+### Conferir uma mudança do mobile
+
+Com passos `conferir`, o roteiro também gera `.prints/<nome>.html`: cada print com o que passou (✓) ou
+falhou (✗). Uma falha não para o roteiro, e o comando termina com erro. `"titulo"` no print dá nome à tela.
+
+- Confira **só o que a mudança tocou**, e o caminho até lá. Não percorra o app inteiro.
+- `diz` descreve o que a pessoa percebe, em português simples.
+- Uma conferência que nunca falhou não prova nada: na primeira vez, veja-a falhar na versão anterior
+  ou com a condição trocada.
+- Entregue o caminho da página ao usuário.
 
 ## Limites
 

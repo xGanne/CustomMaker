@@ -28,8 +28,10 @@ arquivos gerados à mão.
 
 ## Git
 
+- Toda mudança vai numa branch `<tipo>/<descricao>` e entra por Pull Request, um assunto por PR. Nunca commitar
+  direto na `main`. O merge (Squash and merge) é do usuário. Detalhes no [CONTRIBUTING.md](CONTRIBUTING.md).
 - Commits: `tipo(escopo): descrição em minúsculas`, sem acentos, como no `git log`. Uma parte pronta por
   commit. Sem coautoria nem crédito de IA na mensagem, em PRs ou em arquivos.
-- Push, tag e release só quando o usuário pedir naquela conversa. O push em `main` publica o site e o
-  APK de teste; uma tag `v*` publica a versão do desktop.
+- Push, PR, tag e release só quando o usuário pedir naquela conversa. O merge na `main` publica o site e o
+  APK de teste se mudou `web/`; uma tag `v*` publica a versão do desktop.
 - O repositório é público: nada de tokens, dados pessoais ou material de trabalho.
