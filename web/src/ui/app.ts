@@ -474,8 +474,8 @@ function searchView(): HTMLElement {
       onQueryInput(input, list);
     },
   });
-  const photoInput = h("input", {
-    type: "file", accept: "image/*", multiple: true, hidden: true,
+  const photoInput = h("input.file-input", {
+    type: "file", accept: "image/*", multiple: true,
     onchange: () => {
       state.photos = [...(photoInput.files ?? [])];
       if (state.photos.length) {
