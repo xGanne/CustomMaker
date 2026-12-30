@@ -94,6 +94,23 @@ export function visualScore(preview: Raster | null): number {
   return colorfulFraction(preview) < S.minColorFraction ? -S.grayscalePenalty : 0;
 }
 
+/** Prévias baixadas ao mesmo tempo. */
+const PREVIEWS_AT_ONCE = 5;
+
+/** `work` em cada item, até `limit` ao mesmo tempo; resultados na ordem dos itens. */
+async function mapLimited<T, R>(items: T[], limit: number, work: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await work(items[index], index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+  return results;
+}
+
 export interface AutoSelectOptions {
   count: number;
   firstPage: number;
@@ -151,12 +168,19 @@ export async function autoSelect(options: AutoSelectOptions): Promise<AutoSelect
       .map((post) => [metadataScore(post, avoid), post] as [number, Post])
       .sort((a, b) => b[0] - a[0])
       .slice(0, Math.max(missing * 2, missing + 5));
-    for (const [index, [base, post]] of ranked.entries()) {
+    const checkCancelled = () => {
       if (options.signal?.aborted) throw new DOMException("cancelado", "AbortError");
+    };
+    const totals = await mapLimited(ranked, PREVIEWS_AT_ONCE, async ([base, post], index) => {
+      checkCancelled();
       options.onProgress?.(`Página ${page}: avaliando ${index + 1}/${ranked.length}...`);
-      const total = base + visualScore(await options.loadPreview(post));
-      if (total >= S.minAutoScore) good.push([total, post]);
-    }
+      return base + visualScore(await options.loadPreview(post));
+    });
+    checkCancelled(); // cancelado durante as últimas prévias
+    // na ordem dos candidatos, e não na de chegada: é ela que desempata notas iguais, como no PC
+    ranked.forEach(([, post], i) => {
+      if (totals[i] >= S.minAutoScore) good.push([totals[i], post]);
+    });
     if (good.length >= options.count || page >= lastAllowed || posts.length < options.pageSize || !options.fetchPage) break;
     page++;
     options.onProgress?.(`Poucos bons até aqui (${good.length}/${options.count}): buscando a página ${page}...`);
