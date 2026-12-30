@@ -14,7 +14,7 @@ import {
   type Post,
   type SearchOptions,
 } from "../core/danbooru";
-import { BORDA_POS, fitFraming, framingKey, rounded, type Framing } from "../core/framing";
+import { BORDA_POS, createFramingHistory, fitFraming, framingKey, rounded, type Framing } from "../core/framing";
 import { decodeImage, fetchImage } from "../core/images";
 import { isNativeApp } from "../core/network";
 import { encodePng } from "../core/png";
@@ -715,6 +715,8 @@ function borderOverlay(borderMasks: BorderMasks): Raster {
   return applyBorder(createRaster(rules.border.width, rules.border.height), state.style, state.color, borderMasks);
 }
 
+const framingHistory = createFramingHistory();
+
 function frameView(): HTMLElement {
   const list = items();
   state.editIndex = Math.max(0, Math.min(state.editIndex, list.length - 1));
@@ -723,12 +725,27 @@ function frameView(): HTMLElement {
     source: loadSource(item),
     framing: state.framings.get(item.key) ?? null,
     overlay: createRaster(rules.border.width, rules.border.height),
-    onChange: (framing) => {
+    onChange: (framing, sameGesture) => {
+      const previous = state.framings.get(item.key);
+      // sem anterior é o encaixe automático ao abrir a imagem: não há para onde voltar
+      if (previous && !sameGesture && framingKey(previous) !== framingKey(framing)) framingHistory.push(item.key, previous);
+      undo.disabled = !framingHistory.has(item.key);
       state.framings.set(item.key, framing);
       scheduleSave();
     },
     onError: (message) => notice.show(message, "error"),
   });
+  const undo = h("button.button", {
+    type: "button", disabled: !framingHistory.has(item.key),
+    onclick: () => {
+      const previous = framingHistory.pop(item.key);
+      undo.disabled = !framingHistory.has(item.key);
+      if (!previous) return;
+      state.framings.set(item.key, previous);
+      editor.show(previous);
+      scheduleSave();
+    },
+  }, "Desfazer");
   const refreshOverlay = () => void masks()
     .then((m) => editor.setOverlay(borderOverlay(m)))
     .catch((error: Error) => {
@@ -746,7 +763,8 @@ function frameView(): HTMLElement {
         h("span.hint", {}, "Arraste para mover · dois dedos para zoom · toque duplo para encaixar"))),
     editor.element,
     h("div.toolbar", {}, ...borderControls(refreshOverlay),
-      h("button.button", { type: "button", onclick: () => editor.fit() }, "Encaixar")),
+      h("button.button", { type: "button", onclick: () => editor.fit() }, "Encaixar"),
+      undo),
     h("nav.pager", {},
       h("button.button", { type: "button", disabled: state.editIndex <= 0, onclick: () => go(-1) }, "◀ Anterior"),
       h("span", {}, `${state.editIndex + 1}/${list.length}`),

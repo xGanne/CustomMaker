@@ -140,6 +140,60 @@ beforeEach(async () => {
   await abrir();
 });
 
+describe("desfazer no enquadramento", () => {
+  const toque = (tipo: string, x: number, y = 100) => {
+    const evento = new Event(tipo);
+    Object.defineProperties(evento, { pointerId: { value: 1 }, clientX: { value: x }, clientY: { value: y } });
+    $(".stage")!.dispatchEvent(evento);
+  };
+  const arrastar = (de: number, ate: number) => {
+    toque("pointerdown", de);
+    for (let x = de; x <= ate; x += 5) toque("pointermove", x);
+    toque("pointerup", ate);
+  };
+  const desfazer = () => achar("Desfazer")!;
+  beforeEach(async () => {
+    await buscar();
+    await marcar(2);
+    await tocar(/^Enquadrar/);
+    $(".stage")!.setPointerCapture = () => {};
+  });
+
+  it("sem ajuste, não há o que desfazer", () => {
+    expect(desfazer().disabled).toBe(true);
+  });
+
+  it("o toque duplo reencaixa, e Desfazer devolve o ajuste; o arrasto inteiro é um passo", async () => {
+    const encaixe = onde();
+    arrastar(100, 160);
+    const ajuste = onde();
+    expect(ajuste).not.toBe(encaixe);
+    for (let i = 0; i < 2; i++) {
+      toque("pointerdown", 100);
+      toque("pointerup", 100);
+    }
+    expect(onde()).toBe(encaixe);
+    desfazer().click();
+    expect(onde()).toBe(ajuste);
+    desfazer().click();
+    expect(onde()).toBe(encaixe);
+    expect(desfazer().disabled).toBe(true);
+  });
+
+  it("Encaixar o que já está encaixado não vira um passo", async () => {
+    await tocar("Encaixar");
+    expect(desfazer().disabled).toBe(true);
+  });
+
+  it("cada imagem tem os seus passos, mesmo trocando de imagem", async () => {
+    arrastar(100, 160);
+    await tocar("Próxima ▶");
+    expect(desfazer().disabled).toBe(true);
+    await tocar("◀ Anterior");
+    expect(desfazer().disabled).toBe(false);
+  });
+});
+
 describe("reabrir o app", () => {
   it("primeira vez: nada a continuar", () => {
     expect($(".resume")).toBeNull();

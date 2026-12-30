@@ -49,6 +49,18 @@ export function zoomAt(framing: Framing, factor: number, cx: number, cy: number,
   };
 }
 
+/** Enquadramentos anteriores de cada imagem, para desfazer (os últimos `limit` passos). */
+export function createFramingHistory(limit = 20) {
+  const steps = new Map<string, Framing[]>();
+  return {
+    push(key: string, framing: Framing): void {
+      steps.set(key, [...(steps.get(key) ?? []), framing].slice(-limit));
+    },
+    pop: (key: string): Framing | undefined => steps.get(key)?.pop(),
+    has: (key: string): boolean => Boolean(steps.get(key)?.length),
+  };
+}
+
 /** Enquadramento como o PC guarda e o render usa: números inteiros. */
 export function rounded(framing: Framing): Framing {
   return {
