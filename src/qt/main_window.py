@@ -142,6 +142,8 @@ if QT_AVAILABLE:
             self.setAcceptDrops(True)
             self._build_ui()
             self._register_shortcuts()
+            self.refresh_options_bar()
+            self.refresh_current_canvas()
             # sessão salva automaticamente; o app passa o store, testes não
             self._init_session(session_store)
             if self.face_cascade is None:
@@ -245,6 +247,7 @@ if QT_AVAILABLE:
             self.image_list_panel.selection_changed.connect(self.load_image)
             self.image_list_panel.remove_requested.connect(self.remove_images_at)
             self.image_list_panel.toggle_individual_requested.connect(self.toggle_individual_border)
+            self.image_list_panel.clear_individual_requested.connect(self.clear_all_individual_borders)
             self.image_list_panel.order_changed.connect(self._on_image_list_reordered)
 
             right_splitter.addWidget(self.tabs)
@@ -331,12 +334,15 @@ if QT_AVAILABLE:
             bar_layout.setContentsMargins(8, 4, 8, 4)
             bar_layout.setSpacing(6)
 
-            border_label = QLabel("Borda:")
-            border_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            bar_layout.addWidget(border_label)
+            self.options_border_label = QLabel("Borda:")
+            self.options_border_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            bar_layout.addWidget(self.options_border_label)
             self.options_border_combo = QComboBox()
-            self.options_border_combo.addItems(sorted(BORDA_HEX.keys()) + ["Cor Personalizada"])
-            self.options_border_combo.setFixedWidth(130)
+            from src.qt.icons import swatch_icon
+            for name in sorted(BORDA_HEX):
+                self.options_border_combo.addItem(swatch_icon(BORDA_HEX[name]), name)
+            self.options_border_combo.addItem("Cor Personalizada")
+            self.options_border_combo.setFixedWidth(158)
             self.options_border_combo.setToolTip("Cor da borda do custom")
             self.options_border_combo.currentTextChanged.connect(self._on_options_border_changed)
             bar_layout.addWidget(self.options_border_combo)
@@ -395,7 +401,10 @@ if QT_AVAILABLE:
             bar_layout.addStretch(1)
             apply_all_btn = QPushButton("Aplicar a Todas")
             apply_all_btn.setProperty("class", "secondary")
-            apply_all_btn.setToolTip("Aplica borda e animação atuais a todas as imagens da lista")
+            apply_all_btn.setToolTip(
+                "Usa a borda desta imagem em todas, inclusive nas que têm borda própria.\n"
+                "O estilo e a animação já valem para todas."
+            )
             apply_all_btn.clicked.connect(self.apply_style_to_all)
             bar_layout.addWidget(apply_all_btn)
 
@@ -405,22 +414,15 @@ if QT_AVAILABLE:
         # ── Handlers da barra de opções ────────────────────────────────────
 
         def _on_options_border_changed(self, value):
-            self.editor_state.selected_borda = value
-            self.ui_preferences.last_global_borda = value
-            self.options_color_edit.setEnabled(value == "Cor Personalizada")
-            self.options_color_swatch.setEnabled(True)
-            self._update_options_color_swatch()
-            if hasattr(self, "editor_tab"):
-                self.editor_tab.sync_from_options_bar()
-            self.refresh_current_canvas()
+            self.change_border(value)
+            self._refresh_borders()
 
         def _on_options_style_changed(self, _index):
             style = self.options_style_combo.currentData()
             if not style or style == self.editor_state.border_style:
                 return
-            self.editor_state.border_style = style
-            # muda a aparência de todas as customs: nenhuma exportação está mais em dia
-            self.editor_state.image_dirty.update(self.editor_state.image_list)
+            with self.editor_state.marking_changed_looks(BORDA_HEX):
+                self.editor_state.border_style = style
             self.refresh_current_canvas()
             self.show_status(f"Estilo da borda: {self.options_style_combo.currentText()}")
 
@@ -438,14 +440,16 @@ if QT_AVAILABLE:
 
         def _on_options_custom_color_changed(self, value):
             if value.startswith("#") and len(value) == 7:
-                self.editor_state.custom_borda_hex = value
+                self.change_border(self.editor_state.resolve_border_name(self.current_path), value)
                 self._update_options_color_swatch()
                 self.refresh_current_canvas()
+                self.refresh_list_indicators()
 
         def _on_options_anim_changed(self, value):
             if value == "Strobe (Pisca)":
                 self._warn_strobe_once()
-            self.editor_state.animation_type = value
+            with self.editor_state.marking_changed_looks(BORDA_HEX):
+                self.editor_state.animation_type = value
             if hasattr(self, "editor_tab"):
                 self.editor_tab.sync_from_options_bar()
             self.refresh_current_canvas()
@@ -474,7 +478,7 @@ if QT_AVAILABLE:
         def _update_options_color_swatch(self):
             if not hasattr(self, "options_color_swatch"):
                 return
-            color = self.editor_state.custom_borda_hex or "#FFFFFF"
+            color = self.editor_state.resolve_border_hex(BORDA_HEX, self.current_path)
             self.options_color_swatch.setStyleSheet(
                 f"background-color: {color}; border: 1px solid {tokens()['border_soft']}; border-radius: 4px;"
             )
@@ -488,7 +492,14 @@ if QT_AVAILABLE:
             self.options_anim_combo.blockSignals(True)
             self.options_color_edit.blockSignals(True)
 
-            idx = self.options_border_combo.findText(state.selected_borda)
+            border_name = state.resolve_border_name(self.current_path)
+            individual = self.current_path in state.individual_bordas
+            self.options_border_label.setText("Só esta:" if individual else "Borda:")
+            self.options_border_label.setStyleSheet(f"color: {tokens()['accent']};" if individual else "")
+            self.options_border_label.setToolTip(
+                "Esta imagem tem borda própria: mudar a cor aqui não muda as outras" if individual else ""
+            )
+            idx = self.options_border_combo.findText(border_name)
             if idx >= 0:
                 self.options_border_combo.setCurrentIndex(idx)
             self.options_anim_combo.setCurrentText(state.animation_type)
@@ -497,8 +508,8 @@ if QT_AVAILABLE:
             self.options_style_combo.setCurrentIndex(style_index if style_index >= 0 else 0)
             self.options_style_combo.blockSignals(False)
             self._sync_border_style_controls()
-            self.options_color_edit.setText(state.custom_borda_hex or "")
-            self.options_color_edit.setEnabled(state.selected_borda == "Cor Personalizada")
+            self.options_color_edit.setText(state.resolve_border_hex(BORDA_HEX, self.current_path))
+            self.options_color_edit.setEnabled(border_name == "Cor Personalizada")
             self._update_options_color_swatch()
 
             self.options_border_combo.blockSignals(False)
@@ -566,7 +577,8 @@ if QT_AVAILABLE:
                 ("border.pick", "Pick Color (conta-gotas)", self._toggle_color_picker_btn, "Borda", "", ("cor", "pegar"), has_current, False),
                 ("border.auto", "Cor de borda automática nesta imagem", lambda: self.apply_auto_border(all_images=False), "Borda", "", ("cor",), has_current, False),
                 ("border.auto_all", "Cor de borda automática em todas", lambda: self.apply_auto_border(all_images=True), "Borda", "", ("cor", "lote"), idle, False),
-                ("border.apply_all", "Aplicar borda e animação a todas", self.apply_style_to_all, "Borda", "", ("estilo",), has_images, False),
+                ("border.apply_all", "Aplicar esta borda a todas", self.apply_style_to_all, "Borda", "", ("estilo", "cor"), has_images, False),
+                ("border.clear_individual", "Voltar todas à borda global", self.clear_all_individual_borders, "Borda", "", ("individual", "propria"), has_images, False),
                 ("export.all", "Salvar todas", self.save_all_images, "Exportar", "Ctrl+S", ("exportar", "pasta"), idle, True),
                 ("export.current", "Salvar imagem atual", self.save_current_image, "Exportar", "Ctrl+Shift+S", ("exportar",), has_current, True),
                 ("export.zip", "Exportar ZIP", self.save_zip, "Exportar", "", ("compactar", "salvar"), idle, False),
@@ -832,6 +844,20 @@ if QT_AVAILABLE:
         def show_error(self, title, message):
             QMessageBox.critical(self, title, message)
 
+        def ask_choice(self, title, message, options):
+            """Pergunta com um botão por opção; devolve o índice ou None se cancelada."""
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Question)
+            box.setWindowTitle(title)
+            box.setText(message)
+            buttons = [box.addButton(label, QMessageBox.AcceptRole) for label in options]
+            cancel = box.addButton("Cancelar", QMessageBox.RejectRole)
+            box.setDefaultButton(cancel)
+            box.setEscapeButton(cancel)
+            box.exec()
+            clicked = box.clickedButton()
+            return next((i for i, button in enumerate(buttons) if button is clicked), None)
+
         def choose_directory(self, title):
             start_dir = self.ui_preferences.last_folder or ""
             return QFileDialog.getExistingDirectory(self, title, start_dir)
@@ -873,10 +899,10 @@ if QT_AVAILABLE:
 
         def refresh_current_canvas(self):
             self._sync_border_style_controls()
-            if not self.current_path:
-                return
             border_color = self.editor_state.resolve_border_hex(BORDA_HEX, self.current_path)
             self.image_canvas.set_border_color(border_color)
+            if not self.current_path:
+                return
             self._update_preview_animation()
 
         def on_canvas_state_changed(self, pos, size):
@@ -1098,20 +1124,13 @@ if QT_AVAILABLE:
             if only_current and self.current_path:
                 # Shift+clique: borda individual só desta imagem (como a cor automática)
                 path = self.current_path
-                self.editor_state.individual_bordas[path] = "Cor Personalizada"
-                self.editor_state.custom_borda_hex_individual[path] = color
-                self.editor_state.image_dirty.add(path)
-                self.refresh_current_canvas()
-                if hasattr(self, "refresh_list_indicators"):
-                    self.refresh_list_indicators()
+                with self.editor_state.marking_changed_looks(BORDA_HEX):
+                    self.editor_state.set_individual_border(path, "Cor Personalizada", color)
+                self._refresh_borders()
                 self.show_status(f"Pick Color: {color} aplicada só nesta imagem e copiada.", timeout_ms=6000)
                 return
-            self.editor_state.selected_borda = "Cor Personalizada"
-            self.editor_state.custom_borda_hex = color
-            self.ui_preferences.last_global_borda = "Cor Personalizada"
-            self.editor_tab.refresh_from_state()
-            self.refresh_options_bar()
-            self.refresh_current_canvas()
+            self.change_border("Cor Personalizada", color)
+            self._refresh_borders()
             # M1: confirmação não crítica vai para a status bar, sem modal
             self.show_status(f"Pick Color: {color} aplicada e copiada para a área de transferência.", timeout_ms=6000)
 
@@ -1183,13 +1202,13 @@ if QT_AVAILABLE:
             if index < 0 or index >= len(self.editor_state.image_list):
                 return
             path = self.editor_state.image_list[index]
-            if path in self.editor_state.individual_bordas:
-                self.editor_state.individual_bordas.pop(path, None)
-            else:
-                self.editor_state.individual_bordas[path] = self.editor_state.selected_borda
-            if path == self.current_path:
-                self.refresh_current_canvas()
-            self.refresh_list_indicators()
+            state = self.editor_state
+            with state.marking_changed_looks(BORDA_HEX):
+                if path in state.individual_bordas:
+                    state.clear_individual_border(path)
+                else:
+                    state.set_individual_border(path, state.selected_borda)
+            self._refresh_borders()
             self.show_status("Configuração individual de borda atualizada.")
 
         def _on_image_list_reordered(self, new_paths):
@@ -1374,9 +1393,8 @@ if QT_AVAILABLE:
             folders = [p for p in paths if os.path.isdir(p)]
             files = [p for p in paths if os.path.isfile(p)]
             if folders:
-                folder = folders[0]
-                from src.core.image_files import list_folder_images
-                self.add_images(list_folder_images(folder), replace=True)
+                # depois do evento: a pergunta sobre a lista atual travaria o Explorer no meio do arraste
+                QTimer.singleShot(0, lambda: self.load_folder(folders[0]))
             elif files:
                 self.add_images(files, replace=False, select_last=True)
             event.acceptProposedAction()

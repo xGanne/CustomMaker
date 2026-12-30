@@ -5,7 +5,7 @@ All icons: 24×24 viewBox, stroke-width 1.5, round linecap/linejoin, no fill.
 """
 from PySide6.QtSvg import QSvgRenderer
 
-from src.qt.compat import QPainter, QPixmap, Qt
+from src.qt.compat import QColor, QIcon, QPainter, QPixmap, Qt
 
 _ICONS: dict[str, str] = {
     "folder-open": (
@@ -111,4 +111,11 @@ def make_icon(name: str, size: int = 22, color: str = None):
     painter.end()
 
     from src.qt.compat import QIcon
+    return QIcon(pixmap)
+
+
+def swatch_icon(color):
+    """Quadradinho de cor para itens de combo."""
+    pixmap = QPixmap(14, 14)
+    pixmap.fill(QColor(color))
     return QIcon(pixmap)

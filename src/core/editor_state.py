@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
 
@@ -59,6 +60,54 @@ class EditorState:
                 return self.custom_borda_hex_individual.get(path, self.custom_borda_hex)
             return self.custom_borda_hex
         return borda_hex.get(border_name, "#FFFFFF")
+
+    # ── Borda: a da imagem (individual) tem prioridade sobre a global ──────
+
+    def _look(self, path: str, borda_hex: Dict[str, str]) -> Tuple[str, str, str]:
+        """O que a borda da imagem mostra. O estilo só vale sem animação."""
+        style = "" if self.has_animation else self.border_style
+        return self.resolve_border_hex(borda_hex, path).upper(), self.animation_type, style
+
+    @contextmanager
+    def marking_changed_looks(self, borda_hex: Dict[str, str]):
+        """Marca como não exportadas só as imagens cuja borda mudou no bloco."""
+        before = {path: self._look(path, borda_hex) for path in self.image_list}
+        yield
+        self.image_dirty.update(
+            path for path, look in before.items()
+            if path in self.image_list and self._look(path, borda_hex) != look
+        )
+
+    def border_custom_hex(self, path: Optional[str] = None) -> str:
+        """Cor personalizada que vale para a imagem, mesmo com outra cor escolhida."""
+        return self.custom_borda_hex_individual.get(path, self.custom_borda_hex)
+
+    def set_border(self, name: str, custom_hex: Optional[str] = None, path: Optional[str] = None) -> None:
+        """Muda a borda que `path` está usando: a individual, se tiver; senão, a global."""
+        if path in self.individual_bordas:
+            self.set_individual_border(path, name, custom_hex)
+            return
+        self.selected_borda = name
+        if custom_hex:
+            self.custom_borda_hex = custom_hex
+
+    def set_individual_border(self, path: str, name: str, custom_hex: Optional[str] = None) -> None:
+        # a cor fica gravada na imagem: sem isso, mudar a global mudaria esta também
+        self.custom_borda_hex_individual[path] = custom_hex or self.border_custom_hex(path)
+        self.individual_bordas[path] = name
+
+    def clear_individual_border(self, path: str) -> None:
+        self.individual_bordas.pop(path, None)
+        self.custom_borda_hex_individual.pop(path, None)
+
+    def clear_individual_borders(self) -> None:
+        self.individual_bordas.clear()
+        self.custom_borda_hex_individual.clear()
+
+    def apply_border_to_all(self, path: Optional[str] = None) -> None:
+        """A borda de `path` vira a global, e nenhuma imagem fica com borda própria."""
+        self.selected_borda, self.custom_borda_hex = self.resolve_border_name(path), self.border_custom_hex(path)
+        self.clear_individual_borders()
 
     def set_image_state(self, path: str, pos: Tuple[int, int], size: Tuple[int, int]) -> None:
         self.image_states[path] = {"pos": pos, "size": size}

@@ -20,6 +20,7 @@ class _FakeAdjuster:
             from collections import OrderedDict
             self.editor_state = EditorState()
             self.editor_state.borda_pos = (0, 0)
+            self.ui_preferences = MagicMock()
             self.edited_images = {}
             self._preview_cache = OrderedDict()
             self._preview_cache_current_bytes = 0
@@ -74,6 +75,12 @@ class _FakeAdjuster:
         def refresh_current_canvas(self):
             pass
 
+        def refresh_options_bar(self):
+            pass
+
+        def refresh_list_indicators(self):
+            pass
+
         def apply_auto_fit(self, push_undo=True):
             pass
 
@@ -112,13 +119,18 @@ class TestAdjustmentsMixin(unittest.TestCase):
         adj.apply_style_to_all()
         self.assertTrue(any("nenhuma" in w.lower() for w in adj._warnings))
 
-    def test_apply_style_sets_individual_border(self):
+    def test_apply_style_makes_the_shown_border_global(self):
         adj = _FakeAdjuster()
-        adj.editor_state.image_list = ["/a.png", "/b.png"]
-        adj.editor_state.selected_borda = "Red"
+        state = adj.editor_state
+        state.image_list = ["/a.png", "/b.png", "/c.png"]
+        state.selected_borda = "Red"
+        state.set_individual_border("/a.png", "Cor Personalizada", "#123456")
+        state.set_individual_border("/b.png", "Blue")
+        adj.current_path = "/a.png"
         adj.apply_style_to_all()
-        self.assertEqual(adj.editor_state.individual_bordas["/a.png"], "Red")
-        self.assertEqual(adj.editor_state.individual_bordas["/b.png"], "Red")
+        self.assertEqual((state.selected_borda, state.custom_borda_hex), ("Cor Personalizada", "#123456"))
+        self.assertEqual(state.individual_bordas, {})
+        self.assertEqual(state.image_dirty, {"/b.png", "/c.png"})  # a.png já era assim
 
 
 class _FakeConfig:

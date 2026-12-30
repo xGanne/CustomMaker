@@ -7,15 +7,12 @@ from src.qt.compat import QT_AVAILABLE, qt_unavailable_error
 if QT_AVAILABLE:
     from src.qt.compat import (
         QCheckBox,
-        QColor,
         QComboBox,
         QGridLayout,
-        QIcon,
         QGroupBox,
         QHBoxLayout,
         QLabel,
         QLineEdit,
-        QPixmap,
         QPushButton,
         QScrollArea,
         QSlider,
@@ -24,6 +21,7 @@ if QT_AVAILABLE:
         QVBoxLayout,
         QWidget,
     )
+    from src.qt.icons import swatch_icon
 
 
 # a lista vive em settings (o modo --batch usa sem importar o Qt)
@@ -267,12 +265,6 @@ if QT_AVAILABLE:
             self.refresh_presets()
             self.sync_default_framing_combo()
 
-        @staticmethod
-        def _swatch_icon(color):
-            pixmap = QPixmap(14, 14)
-            pixmap.fill(QColor(color))
-            return QIcon(pixmap)
-
         def refresh_presets(self):
             manager = self.main_window.preset_manager
             self.preset_combo.blockSignals(True)
@@ -282,7 +274,7 @@ if QT_AVAILABLE:
                 # M11: amostra da cor da borda ao lado do nome
                 color = PresetManager.swatch_color(manager.get_preset(name), BORDA_HEX)
                 if color:
-                    self.preset_combo.addItem(self._swatch_icon(color), name)
+                    self.preset_combo.addItem(swatch_icon(color), name)
                 else:
                     self.preset_combo.addItem(name)
             self.preset_combo.blockSignals(False)
@@ -334,9 +326,10 @@ if QT_AVAILABLE:
                 self.main_window.show_warning("Preset", "Informe um nome para o preset.")
                 return
             state = self.main_window.editor_state
+            current = self.main_window.current_path
             data = {
-                "border_name": state.selected_borda,
-                "border_color": state.custom_borda_hex,
+                "border_name": state.resolve_border_name(current),
+                "border_color": state.border_custom_hex(current),
                 "animation_type": state.animation_type,
                 "border_style": state.border_style,
             }

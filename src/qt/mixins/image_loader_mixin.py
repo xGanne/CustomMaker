@@ -349,9 +349,30 @@ class ImageLoaderMixin:
             return
         from src.core.image_files import list_folder_images
         paths = list_folder_images(folder)
-        self.add_images(paths, replace=True)
+        if not paths:
+            self.show_warning("Abrir pasta", "Esta pasta não tem imagens.")
+            return
+        replace = True
+        if self._has_unsaved_work():
+            choice = self.ask_choice(
+                "Abrir pasta",
+                "As imagens da lista têm ajustes. Substituir a lista descarta esses ajustes.",
+                ["Adicionar à lista", "Substituir"],
+            )
+            if choice is None:
+                return
+            replace = choice == 1
+        before = 0 if replace else len(self.editor_state.image_list)
+        self.add_images(paths, replace=replace)
         self._push_recent_folder(folder)
-        self.show_status(f"{len(paths)} imagem(ns) carregada(s).")
+        self.show_status(f"{len(self.editor_state.image_list) - before} imagem(ns) carregada(s).")
+
+    def _has_unsaved_work(self):
+        """Há algo feito à mão que se perde ao trocar a lista (exportado ou não)."""
+        state = self.editor_state
+        return bool(
+            self.edited_images or state.user_adjusted or state.individual_bordas or state.image_adjustments
+        )
 
     def _push_recent_folder(self, folder):
         recent = list(self.app_config.get("recent_folders") or [])

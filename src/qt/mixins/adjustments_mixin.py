@@ -103,9 +103,13 @@ class AdjustmentsMixin:
 
     def apply_preset(self, data):
         from src.core.preset_manager import apply_preset_to_state
-        rest = apply_preset_to_state(
-            data, self.editor_state, BORDA_HEX, adjust_paths=[self.current_path] if self.current_path else []
-        )
+        with self.editor_state.marking_changed_looks(BORDA_HEX):
+            rest = apply_preset_to_state(
+                data, self.editor_state, BORDA_HEX, adjust_paths=[self.current_path] if self.current_path else []
+            )
+            if self.current_path and "border_name" in data:
+                # a borda própria da imagem na tela esconderia a do preset
+                self.editor_state.clear_individual_border(self.current_path)
         if "color_adjustments" in rest and self.current_path and hasattr(self, "_on_adjustments_restored"):
             self._on_adjustments_restored()
         if "default_framing" in rest:
@@ -118,6 +122,7 @@ class AdjustmentsMixin:
                 self.online_tab.refresh_from_config()
         self.editor_tab.refresh_from_state()
         self.refresh_current_canvas()
+        self.refresh_list_indicators()
         self.show_status("Preset aplicado.")
 
     def set_default_framing(self, mode, announce=True):
@@ -152,16 +157,37 @@ class AdjustmentsMixin:
         if stale and hasattr(self, "_precompute_default_framing"):
             self._precompute_default_framing(stale)
 
+    def _choose_paths_to_reframe(self):
+        """Imagens do ajuste em lote: com enquadramentos feitos à mão, quem decide é o usuário."""
+        paths = list(self.editor_state.image_list)
+        adjusted = self.editor_state.user_adjusted
+        untouched = [path for path in paths if path not in adjusted]
+        count = len(paths) - len(untouched)
+        if not count:
+            return paths
+        options = [("Todas", paths)]
+        if untouched:
+            options.append(("Só as não ajustadas", untouched))
+        choice = self.ask_choice(
+            "Ajuste em lote",
+            f"{count} imagem(ns) já têm enquadramento ajustado. Quais devem mudar?",
+            [label for label, _paths in options],
+        )
+        return options[choice][1] if choice is not None else []
+
     def apply_adjustment_to_all(self, adjustment_name):
         if not self.editor_state.image_list:
             self.show_warning("Ajuste", "Nenhuma imagem carregada.")
+            return
+        paths = self._choose_paths_to_reframe()
+        if not paths:
             return
 
         # F9: a task roda em worker thread — capturar aqui (GUI thread) cópias
         # imutáveis de tudo que ela precisa; nada compartilhado é tocado depois.
         borda_pos = tuple(self.editor_state.borda_pos)
         snapshots = []
-        for path in list(self.editor_state.image_list):
+        for path in paths:
             source = self.edited_images.get(path)
             if is_lazy_edit(source):
                 snapshots.append((path, source))  # imutável: lido no worker, reduzido
@@ -215,9 +241,11 @@ class AdjustmentsMixin:
 
         def on_done(result):
             updated = result.get("updated") or {}
+            label = "Auto fit" if adjustment_name == "auto_fit" else "Ajuste inteligente"
             # aplicar no editor_state apenas aqui, na GUI thread (F9)
             for path, (new_w, new_h, pos_x, pos_y) in updated.items():
                 if path in self.editor_state.image_list:
+                    self.save_state_for_undo_of(path, f"{label} em todas")
                     self.editor_state.set_image_state(path, (pos_x, pos_y), (new_w, new_h))
             if self.current_path:
                 state = self.editor_state.image_states.get(self.current_path)
@@ -225,7 +253,6 @@ class AdjustmentsMixin:
                     self.image_canvas.set_image_state(state["pos"], state["size"])
             if hasattr(self, "refresh_list_indicators"):
                 self.refresh_list_indicators()
-            label = "Auto fit" if adjustment_name == "auto_fit" else "Ajuste inteligente"
             # M1: confirmação não crítica vai para a status bar, sem modal
             self.show_status(f"{label} aplicado em {len(updated)} imagem(ns).", timeout_ms=6000)
 
@@ -303,13 +330,11 @@ class AdjustmentsMixin:
             return colors
 
         def on_done(colors):
-            for path, color in colors.items():
-                if path in state.image_list:
-                    state.individual_bordas[path] = "Cor Personalizada"
-                    state.custom_borda_hex_individual[path] = color
-            self.refresh_current_canvas()
-            if hasattr(self, "refresh_list_indicators"):
-                self.refresh_list_indicators()
+            with state.marking_changed_looks(BORDA_HEX):
+                for path, color in colors.items():
+                    if path in state.image_list:
+                        state.set_individual_border(path, "Cor Personalizada", color)
+            self._refresh_borders()
             if len(paths) == 1 and colors:
                 self.show_status(f"Cor automática aplicada: {next(iter(colors.values()))}")
             else:
@@ -329,11 +354,31 @@ class AdjustmentsMixin:
             self.show_warning("Aplicar a Todas", "Nenhuma imagem na lista.")
             return
         state = self.editor_state
-        for path in image_list:
-            state.individual_bordas[path] = state.selected_borda
-            if state.selected_borda == "Cor Personalizada":
-                state.custom_borda_hex_individual[path] = state.custom_borda_hex
-        self.refresh_current_canvas()
-        if hasattr(self, "refresh_list_indicators"):
-            self.refresh_list_indicators()
+        with state.marking_changed_looks(BORDA_HEX):
+            state.apply_border_to_all(self.current_path)
+        self.ui_preferences.last_global_borda = state.selected_borda
+        self._refresh_borders()
         self.show_status(f"Borda '{state.selected_borda}' aplicada a {len(image_list)} imagem(ns).")
+
+    def clear_all_individual_borders(self):
+        state = self.editor_state
+        count = len(state.individual_bordas)
+        if not count:
+            self.show_status("Nenhuma imagem tem borda própria.")
+            return
+        with state.marking_changed_looks(BORDA_HEX):
+            state.clear_individual_borders()
+        self._refresh_borders()
+        self.show_status(f"{count} imagem(ns) voltaram à borda global.")
+
+    def change_border(self, name, custom_hex=None):
+        """Troca a borda da imagem na tela: a própria, se tiver; senão, a global."""
+        state = self.editor_state
+        with state.marking_changed_looks(BORDA_HEX):
+            state.set_border(name, custom_hex, self.current_path)
+        self.ui_preferences.last_global_borda = state.selected_borda
+
+    def _refresh_borders(self):
+        self.refresh_options_bar()
+        self.refresh_current_canvas()
+        self.refresh_list_indicators()

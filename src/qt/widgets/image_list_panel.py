@@ -89,6 +89,7 @@ if QT_AVAILABLE:
         selection_changed = Signal(int)
         remove_requested = Signal(list)  # M9: índices a remover (uma ou várias)
         toggle_individual_requested = Signal(int)
+        clear_individual_requested = Signal()
         order_changed = Signal(list)  # C1: emitted after drag-reorder
 
         def __init__(self, parent=None):
@@ -268,6 +269,7 @@ if QT_AVAILABLE:
             else:
                 remove_action = menu.addAction("Remover\tDel")
             individual_action = menu.addAction("Alternar borda individual")
+            clear_individual_action = menu.addAction("Voltar todas à borda global")
             menu.addSeparator()
             reveal_action = menu.addAction("Revelar no Explorer")
             chosen = menu.exec(self.list_widget.mapToGlobal(pos))
@@ -275,6 +277,8 @@ if QT_AVAILABLE:
                 self.remove_requested.emit(selected)
             elif chosen == individual_action:
                 self.toggle_individual_requested.emit(index)
+            elif chosen == clear_individual_action:
+                self.clear_individual_requested.emit()
             elif chosen == reveal_action:
                 reveal_in_file_manager(item.data(Qt.UserRole))
 
