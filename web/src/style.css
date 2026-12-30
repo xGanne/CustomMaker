@@ -229,7 +229,7 @@ h1 {
   flex: 1 0 100%;
   min-width: 0;
   display: flex;
-  gap: 4px;
+  gap: 8px; /* em 360-412 px, uma bolinha aparece cortada: dá para ver que a faixa rola */
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -532,6 +532,60 @@ h1 {
   display: grid;
   place-items: center;
   color: var(--muted);
+}
+
+/* celular deitado: imagem na altura toda à esquerda, controles à direita */
+@media (orientation: landscape) and (max-height: 500px) {
+  .framing {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 44%);
+    grid-template-rows: auto auto 1fr auto;
+    column-gap: 14px;
+    height: 100vh;
+    height: 100dvh;
+    padding: var(--safe-top) calc(14px + var(--safe-right)) var(--safe-bottom) var(--safe-left);
+  }
+
+  .framing > * {
+    grid-column: 2;
+    min-width: 0;
+  }
+
+  .framing .stage {
+    grid-area: 1 / 1 / -1 / 2;
+    height: auto;
+    margin: 0;
+  }
+
+  .framing .bar {
+    position: static;
+    margin: 0 0 4px;
+    padding: 0;
+  }
+
+  /* a dica dos gestos ocupa a altura de que os controles precisam */
+  .framing .bar .hint {
+    display: none;
+  }
+
+  /* estilo, Encaixar e Desfazer numa linha só */
+  .framing .field {
+    flex-basis: 70px;
+  }
+
+  .framing .toolbar .button {
+    padding: 0 10px;
+  }
+
+  .framing .pager {
+    align-self: end;
+    margin: 6px 0;
+  }
+
+  .framing .actions {
+    position: static;
+    padding: 6px 0;
+  }
 }
 
 /* ── tela inicial, envio e configurações ───────────────────── */

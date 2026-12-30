@@ -956,7 +956,7 @@ function frameView(): HTMLElement {
     state.editIndex += delta;
     render();
   };
-  return h("section.view", {},
+  return h("section.view.framing", {},
     h("header.bar", {},
       h("button.icon", { type: "button", "aria-label": "Voltar", onclick: () => history.back() }, "←"),
       h("div.title", {}, h("strong", {}, `Enquadrar · ${state.editIndex + 1} de ${list.length}`),
