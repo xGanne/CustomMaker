@@ -17,6 +17,7 @@ import {
 import { BORDA_POS, createFramingHistory, fitFraming, framingKey, rounded, type Framing } from "../core/framing";
 import { decodeImage, fetchImage } from "../core/images";
 import { isNativeApp } from "../core/network";
+import { customFileNames } from "../core/names";
 import { encodePng } from "../core/png";
 import { createRaster, type Raster } from "../core/raster";
 import { renderInBackground } from "../core/render-client";
@@ -587,6 +588,7 @@ function markBuiltUsed(files: PngFile[]): void {
 async function buildAll(grid: HTMLElement): Promise<void> {
   const run = ++generation;
   const list = items();
+  const names = customFileNames(list.map((item) => item.name));
   built.length = 0;
   builtPosts.clear();
   for (const url of downloadUrls.splice(0)) URL.revokeObjectURL(url);
@@ -621,7 +623,7 @@ async function buildAll(grid: HTMLElement): Promise<void> {
       const custom = applyBorder(cropped, state.style, state.color, borderMasks);
       const png = new Blob([(await encodePng(custom)) as BlobPart], { type: "image/png" });
       if (run !== generation) return;
-      const file = { name: `${item.name}_custom.png`, png };
+      const file = { name: names[index], png };
       built.push(file);
       if (item.post) builtPosts.set(file, item.post.id);
       const canvas = h("canvas", { width: custom.width, height: custom.height });

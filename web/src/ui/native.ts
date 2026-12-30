@@ -25,8 +25,10 @@ async function toBase64(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
-/** Abre o menu de compartilhar do Android com os PNGs. */
-export async function shareNative(files: PngFile[]): Promise<void> {
+/** Grava os PNGs no cache, no lugar dos do compartilhamento anterior. */
+async function writeToCache(files: PngFile[]): Promise<string[]> {
+  // na primeira vez a pasta não existe e o rmdir falha: não há o que limpar
+  await Filesystem.rmdir({ path: "customs", directory: Directory.Cache, recursive: true }).catch(() => undefined);
   const uris: string[] = [];
   for (const file of files) {
     const written = await Filesystem.writeFile({
@@ -36,6 +38,21 @@ export async function shareNative(files: PngFile[]): Promise<void> {
       recursive: true,
     });
     uris.push(written.uri);
+  }
+  return uris;
+}
+
+let preparing = false;
+
+/** Abre o menu de compartilhar do Android com os PNGs. */
+export async function shareNative(files: PngFile[]): Promise<void> {
+  if (preparing) throw new Error("ainda preparando as customs do toque anterior.");
+  preparing = true;
+  let uris: string[];
+  try {
+    uris = await writeToCache(files);
+  } finally {
+    preparing = false;
   }
   await Share.share({ title: files.length === 1 ? files[0].name : `${files.length} customs`, files: uris });
 }
