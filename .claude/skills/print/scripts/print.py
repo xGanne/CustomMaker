@@ -1,4 +1,5 @@
 """Prints dos apps do CustomMaker: python print.py <config.json>. Formato no SKILL.md."""
+import html
 import io
 import json
 import os
@@ -94,6 +95,35 @@ def juntar(antes, depois, destino):
     folha.save(destino)
 
 
+def ler_conferencias(pasta):
+    arquivo = pasta / "conferencias.json"
+    return json.loads(arquivo.read_text(encoding="utf-8")) if arquivo.exists() else {}
+
+
+def montar_pagina(config, feitas, destino):
+    """Página com cada print e o que foi conferido nele, para abrir no navegador."""
+    total = [c for lista in feitas.values() for c in lista]
+    falhas = sum(not c["passou"] for c in total)
+    resumo = f"{falhas} de {len(total)} falharam" if falhas else f"{len(total)} de {len(total)} passaram"
+    blocos = []
+    for item in config["prints"]:
+        linhas = "".join(
+            f'<li class="{"ok" if c["passou"] else "ruim"}">{"✓" if c["passou"] else "✗"} {html.escape(c["diz"])}</li>'
+            for c in feitas.get(item["nome"], []))
+        imagem = html.escape(f"{config['nome']}-{item['nome']}.png")
+        blocos.append(f'<section><h2>{html.escape(item.get("titulo", item["nome"]))}</h2><ul>{linhas}</ul>'
+                      f'<a href="{imagem}"><img src="{imagem}" alt=""></a></section>')
+    destino.write_text(f"""<!doctype html><html lang="pt-BR"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width"><title>{html.escape(config['nome'])}: {resumo}</title>
+<style>body{{font:16px system-ui;margin:24px;background:#11111b;color:#cdd6f4}}h1{{font-size:1.4rem}}
+main{{display:flex;flex-wrap:wrap;gap:24px;align-items:start}}section{{background:#1e1e2e;border-radius:10px;padding:16px;
+max-width:min(100%,{'820px' if config.get('antes') else '430px'})}}h2{{font-size:1.05rem;margin:0}}ul{{list-style:none;padding:0}}
+li{{margin:6px 0}}.ok{{color:#a6e3a1}}.ruim{{color:#f38ba8;font-weight:700}}img{{width:100%;border-radius:6px}}</style>
+<h1>{html.escape(config['nome'])}: {resumo}</h1><main>{''.join(blocos)}</main></html>""", encoding="utf-8")
+    print(f"PÁGINA {destino} ({resumo})")
+    return falhas
+
+
 def main():
     if len(sys.argv) != 2:
         falhar("uso: python print.py <config.json>")
@@ -134,6 +164,12 @@ def main():
             else:
                 shutil.copyfile(novo, final)
             print(f"OK {final}")
+        feitas = ler_conferencias(temp / "depois")
+    for nome, lista in feitas.items():
+        for c in lista:
+            print(f"{'PASSOU' if c['passou'] else 'FALHOU'} [{nome}] {c['diz']}")
+    if any(feitas.values()) and montar_pagina(config, feitas, destino / f"{config['nome']}.html"):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

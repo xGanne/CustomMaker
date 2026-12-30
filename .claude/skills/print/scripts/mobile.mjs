@@ -46,6 +46,8 @@ async function servirApp() {
 }
 
 let servidor, edge, ws, proximo = 0;
+let imgchestRecusa = false;
+const conferencias = {}; // nome do print -> [{ diz, passou }]
 const pedidos = new Map();
 const enviar = (method, params = {}) => new Promise((resolve, reject) => {
   const id = ++proximo;
@@ -62,7 +64,7 @@ async function rodar(codigo) {
 function responder(pedido) {
   const { request, requestId } = pedido;
   const alvo = new URL(request.url);
-  let corpo, tipo = "application/json";
+  let corpo, tipo = "application/json", codigoHttp = 200;
   if (alvo.pathname.endsWith("/posts.json")) {
     const pagina = Number(alvo.searchParams.get("page"));
     corpo = JSON.stringify(Array.from({ length: Number(alvo.searchParams.get("limit")) }, (_, i) => ({
@@ -77,12 +79,13 @@ function responder(pedido) {
     corpo = fs.readFileSync(path.join(config.amostras, amostras[parseInt(alvo.pathname.slice(1)) % amostras.length]));
     tipo = "image/jpeg";
   } else if (alvo.hostname === "api.imgchest.com") {
+    if (imgchestRecusa) codigoHttp = 401;
     corpo = JSON.stringify({ data: { images: [1, 2, 3].map((n) => ({ link: `https://cdn.imgchest.com/files/exemplo${n}.png` })) } });
   } else {
     return enviar("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
   }
   return enviar("Fetch.fulfillRequest", {
-    requestId, responseCode: 200, body: Buffer.from(corpo).toString("base64"),
+    requestId, responseCode: codigoHttp, body: Buffer.from(corpo).toString("base64"),
     responseHeaders: [{ name: "Content-Type", value: tipo }, { name: "Access-Control-Allow-Origin", value: "*" }],
   });
 }
@@ -141,6 +144,15 @@ async function recarregar() {
   await esperarApp();
 }
 
+/** Espera até 2 s a condição valer. Falhar não para o roteiro: o print mostra como a tela ficou. */
+async function conferir({ diz, js: condicao }) {
+  for (let i = 0; i < 10; i++) {
+    if (await rodar(`Boolean(${condicao})`).catch(() => false)) return { diz, passou: true };
+    await dormir(200);
+  }
+  return { diz, passou: false };
+}
+
 async function passo(acao, valor) {
   switch (acao) {
     case "buscar": await rodar(`__valor(document.querySelector("input[type=search]"), ${js(valor)}); document.querySelector("form").requestSubmit()`); break;
@@ -154,6 +166,7 @@ async function passo(acao, valor) {
     case "recarregar": await recarregar(); break;
     case "tamanho": await tamanho(valor); break;
     case "js": await rodar(valor); break;
+    case "imgchest": imgchestRecusa = valor === "recusar"; break;
     case "esperar": await dormir(valor); break;
     default: throw new Error(`passo desconhecido: ${acao}`);
   }
@@ -198,7 +211,11 @@ async function principal() {
     await recarregar();
   }
   for (const item of config.prints) {
-    for (const p of item.passos ?? []) await passo(...Object.entries(p)[0]);
+    const feitas = conferencias[item.nome] = [];
+    for (const p of item.passos ?? []) {
+      if (p.conferir) feitas.push(await conferir(p.conferir));
+      else await passo(...Object.entries(p)[0]);
+    }
     await calma();
     await esperarApp();
     const { data } = await enviar("Page.captureScreenshot", { format: "png" });
@@ -209,6 +226,7 @@ async function principal() {
 let codigo = 0;
 try {
   await principal();
+  fs.writeFileSync(path.join(config.saida, "conferencias.json"), js(conferencias));
 } catch (erro) {
   console.error(`ERRO: ${erro.message}`);
   codigo = 1;
