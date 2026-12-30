@@ -28,6 +28,7 @@ const dados = (): SessionData => ({
   tags: "hatsune_miku rating:g",
   page: 3,
   posts: [post(7), post(2)],
+  origins: new Map([[7, "hatsune_miku"], [2, "kagamine_rin"]]),
   photos: 0,
   framings: new Map([["post:7", { pos: [-3.5, 4], size: [300, 450] }], ["post:99", { pos: [0, 0], size: [1, 1] }]]),
   editIndex: 1,
@@ -69,13 +70,19 @@ describe("formato da sessão", () => {
     const salvo = packSession(dados()) as Record<string, unknown>;
     const lida = readSession({
       ...salvo, posts: [null, { id: "x" }, { id: 7, file_url: 5 }], page: -2, view: "outra", editIndex: "a",
-      search: { query: 1, rating: "nada" }, draft: { title: 3 }, upload: { title: "Miku", links: [1] },
+      search: { query: 1, rating: "nada" }, draft: { title: 3 }, origins: [4, ["x", 1]], upload: { title: "Miku", links: [1] },
       framings: [["post:7", { pos: [null, 1], size: [1, 1] }], 5],
     })!;
     expect(lida.posts).toEqual([{ id: 7 }]);
     expect(lida).toMatchObject({ page: 1, view: "escolher", editIndex: 0, draft: null, upload: null });
     expect(lida.search).toMatchObject({ query: "", rating: "Geral" });
     expect(lida.framings.size).toBe(0);
+    expect([...lida.origins]).toEqual([[7, ""]]);
+  });
+
+  it("sessão de antes da bandeja: as imagens são todas da última busca", () => {
+    const { origins: _o, ...salvo } = packSession(dados()) as Record<string, unknown>;
+    expect([...readSession(salvo)!.origins.values()]).toEqual(["hatsune_miku", "hatsune_miku"]);
   });
 });
 

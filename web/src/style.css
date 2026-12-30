@@ -268,6 +268,46 @@ h1 {
   font-weight: 700;
 }
 
+/* ── escolhidas ────────────────────────────────────────────── */
+
+.bar > .button {
+  flex: none;
+  margin-left: auto;
+}
+
+.tray {
+  flex-wrap: wrap;
+}
+
+.tray-tools {
+  flex-basis: 100%;
+  display: flex;
+  gap: 6px;
+}
+
+.tray-tools .button {
+  flex: 1;
+  padding: 0 4px;
+}
+
+.pick {
+  /* ao mover, não parar embaixo da barra do topo nem do rodapé */
+  scroll-margin: calc(130px + var(--safe-top)) 0 calc(90px + var(--safe-bottom));
+}
+
+.order {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  min-width: 26px;
+  padding: 0 6px;
+  border-radius: 13px;
+  background: rgb(17 17 27 / 0.85);
+  color: var(--text);
+  font-weight: 700;
+  line-height: 26px;
+}
+
 /* já usada antes (enviada/compartilhada): o ★ Auto pula */
 .used {
   position: absolute;
