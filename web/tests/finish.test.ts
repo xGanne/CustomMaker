@@ -150,27 +150,73 @@ describe("versão nova do app", () => {
       : new Response(new ArrayBuffer(8))));
   const consultas = () => pedidos.mock.calls.filter(([url]) => url.includes("api.github.com")).length;
 
-  it("avisa com link; dispensada, só volta na versão seguinte", async () => {
+  const janela = () => $<HTMLDialogElement>("dialog[open]");
+  const passouOPrazo = () => localStorage.setItem("custommaker:update",
+    JSON.stringify({ ...JSON.parse(localStorage.getItem("custommaker:update")!), checkedAt: 1 }));
+
+  it("ao abrir, a janela leva direto ao arquivo da versão nova", async () => {
     publicada("1.0.20");
     await abrir();
-    expect($(".update")!.textContent).toContain("1.0.20");
-    expect($<HTMLAnchorElement>(".update a")!.href).toMatch(/CustomMaker\.apk$/);
-    await tocar("Agora não");
-    expect($(".update")).toBeNull();
-    await abrir();
-    expect($(".update")).toBeNull();
-    localStorage.removeItem("custommaker:update"); // passou o prazo da consulta
-    publicada("1.0.21");
-    await abrir();
-    expect($(".update")!.textContent).toContain("1.0.21");
+    expect(janela()!.textContent).toContain("1.0.20");
+    const link = janela()!.querySelector("a")!;
+    expect(link.href).toMatch(/CustomMaker\.apk$/);
+    link.addEventListener("click", (evento) => evento.preventDefault()); // o teste não navega
+    link.click();
+    expect(janela()).toBeNull();
+    await abrir(); // baixou mas ainda não instalou: lembra de novo
+    expect(janela()).toBeTruthy();
   });
 
-  it("consulta no máximo uma vez a cada 12 horas", async () => {
+  it("Agora não: a janela só volta na versão seguinte, e o cartão continua na tela inicial", async () => {
+    publicada("1.0.20");
+    await abrir();
+    await tocar("Agora não");
+    expect(janela()).toBeNull();
+    await abrir();
+    expect(janela()).toBeNull();
+    expect($<HTMLAnchorElement>(".update a")!.href).toMatch(/CustomMaker\.apk$/);
+    passouOPrazo();
+    publicada("1.0.21");
+    await abrir();
+    expect(janela()!.textContent).toContain("1.0.21");
+  });
+
+  it("voltar ao app consulta de novo, sem interromper quem está trabalhando", async () => {
+    publicada("1.0.16");
+    await abrir();
+    await gerar(1);
+    passouOPrazo();
+    publicada("1.0.20");
+    window.dispatchEvent(new Event("visibilitychange"));
+    await pausa();
+    expect(janela()).toBeNull(); // está em Gerar
+    await ir("busca");
+    expect(janela()!.textContent).toContain("1.0.20");
+    await tocar("Agora não");
+    await ir("config");
+    await ir("busca");
+    expect(janela()).toBeNull();
+  });
+
+  it("não consulta de novo em seguida, e sem internet vale o que já se sabe", async () => {
     publicada("1.0.20");
     await abrir();
     await abrir();
     expect(consultas()).toBe(1);
-    expect($(".update")).toBeTruthy(); // o que já se sabe continua valendo
+    passouOPrazo();
+    pedidos.mockImplementation(() => Promise.reject(new Error("sem internet")));
+    await abrir();
+    expect(janela()).toBeTruthy();
+  });
+
+  it("o botão voltar do Android fecha a janela em vez de sair do app", async () => {
+    const { App } = await import("@capacitor/app");
+    publicada("1.0.20");
+    await abrir();
+    const [, aoVoltar] = vi.mocked(App.addListener).mock.calls.at(-1) as unknown as [string, (e: { canGoBack: boolean }) => void];
+    aoVoltar({ canGoBack: false });
+    expect(janela()).toBeNull();
+    expect(App.exitApp).not.toHaveBeenCalled();
   });
 
   it("mesma versão, mais antiga, sem internet ou resposta estranha: nada aparece", async () => {
@@ -179,6 +225,7 @@ describe("versão nova do app", () => {
       publicada(versao);
       await abrir();
       expect($(".update")).toBeNull();
+      expect(janela()).toBeNull();
     }
     localStorage.clear();
     pedidos.mockImplementation(() => Promise.reject(new Error("sem internet")));
