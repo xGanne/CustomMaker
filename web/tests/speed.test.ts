@@ -105,3 +105,44 @@ describe("próxima imagem", () => {
     expect($(".stage-hint")).toBeNull();
   });
 });
+
+describe("cor personalizada em Gerar", () => {
+  const arrastarCor = async () => {
+    const cor = $<HTMLInputElement>("input[type=color]")!;
+    for (const valor of ["#110000", "#220000", "#330000", "#440000"]) {
+      cor.value = valor;
+      cor.dispatchEvent(new Event("input"));
+      await pausa(30);
+    }
+  };
+  const cores = () => rede.applyBorder.mock.calls.map((chamada) => chamada[2]);
+  beforeEach(async () => {
+    await enquadrar(2);
+    await tocar(/^Gerar/);
+    await pausa(60);
+    rede.applyBorder.mockClear();
+  });
+
+  it("um arrasto inteiro gera uma vez, com a última cor", async () => {
+    await arrastarCor();
+    await pausa(350);
+    expect(cores()).toEqual(["#440000", "#440000"]);
+    expect($("#status")!.textContent).toContain("2 de 2");
+  });
+
+  it("enviar logo depois de mudar espera as customs com a cor nova", async () => {
+    await arrastarCor();
+    await tocar(/^Enviar/);
+    expect(rede.uploadCustoms).not.toHaveBeenCalled();
+    await pausa(400);
+    expect(cores()).toEqual(["#440000", "#440000"]);
+    expect(rede.uploadCustoms.mock.calls[0][0]).toHaveLength(2);
+  });
+
+  it("sair da tela logo depois de mudar não gera nada", async () => {
+    await arrastarCor();
+    location.hash = "config";
+    await pausa(350);
+    expect(cores()).toEqual([]);
+  });
+});

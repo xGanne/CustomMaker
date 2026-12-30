@@ -607,12 +607,17 @@ function markBuiltUsed(files: PngFile[]): void {
   markUsed(postIdsOf(files));
 }
 
-async function buildAll(grid: HTMLElement): Promise<void> {
-  const run = ++generation;
-  const list = items();
-  const names = customFileNames(list.map((item) => item.name));
+/** Para a geração em andamento e descarta as customs prontas (cor, estilo ou imagens mudaram). */
+function dropBuilt(): number {
   built.length = 0;
   builtPosts.clear();
+  return ++generation;
+}
+
+async function buildAll(grid: HTMLElement): Promise<void> {
+  const run = dropBuilt();
+  const list = items();
+  const names = customFileNames(list.map((item) => item.name));
   for (const url of downloadUrls.splice(0)) URL.revokeObjectURL(url);
   // recortes de imagens que saíram da seleção não servem mais
   const keys = new Set(list.map((item) => item.key));
@@ -809,6 +814,9 @@ function frameView(): HTMLElement {
 
 let building: Promise<void> = Promise.resolve();
 
+/** Arrastar no seletor de cor muda a cor dezenas de vezes por segundo: gera quando ela parar. */
+const REBUILD_DELAY_MS = 200;
+
 /** Espera a geração mais recente (trocar cor/estilo no meio começa outra). */
 async function latestBuild(): Promise<void> {
   for (;;) {
@@ -915,6 +923,12 @@ function generateView(): HTMLElement {
   const rebuild = () => {
     building = buildAll(grid);
   };
+  const rebuildSoon = () => {
+    const run = dropBuilt();
+    // o envio espera por `building`: durante a pausa também, para não sair com a cor antiga
+    building = new Promise((resolve) => setTimeout(resolve, REBUILD_DELAY_MS))
+      .then(() => (run === generation ? buildAll(grid) : undefined));
+  };
   const typed = [state.draft, state.upload].find((saved) => saved?.items === itemsKey());
   const titleInput = h("input", {
     type: "text", value: typed?.title ?? (state.photos.length ? "" : suggestTitle(state.search.query)),
@@ -955,7 +969,7 @@ function generateView(): HTMLElement {
       h("button.icon", { type: "button", "aria-label": "Voltar", onclick: () => history.back() }, "←"),
       h("div.title", {}, h("strong", {}, `${list.length} custom(s)`),
         h("span.hint", {}, "Como você enquadrou (o que não passou pela tela de enquadrar usa o encaixe automático)"))),
-    h("div.toolbar", {}, ...borderControls(rebuild)),
+    h("div.toolbar", {}, ...borderControls(rebuildSoon)),
     h("p.hint#status", {}, ""),
     grid,
     h("section.upload", {},
