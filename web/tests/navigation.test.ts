@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Post } from "../src/core/danbooru";
 
 const rede = vi.hoisted(() => ({ searchPosts: vi.fn(), uploadCustoms: vi.fn() }));
+// a busca só existe no app Android
+vi.mock("../src/core/network", () => ({ isNativeApp: () => true, danbooruBase: () => "https://exemplo" }));
 vi.mock("../src/core/danbooru", async (original) => ({ ...(await original<object>()), searchPosts: rede.searchPosts }));
 vi.mock("../src/core/imgchest", async (original) => ({ ...(await original<object>()), uploadCustoms: rede.uploadCustoms }));
 vi.mock("../src/core/images", () => ({
@@ -139,7 +141,7 @@ describe("avisos", () => {
 
   it("compartilhar sem nenhuma custom pronta responde", async () => {
     await abrirGerar();
-    await tocar("Baixar");
+    await tocar("Compartilhar");
     expect(aviso()).toContain("Nenhuma custom pronta");
   });
 

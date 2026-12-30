@@ -15,7 +15,7 @@
 | M2 | Não perder o trabalho | 4–6 | Médio | Pronta (`7f2b005`, `593632a`, `bccdf7e`); falta conferir no celular |
 | M3 | Desempenho | 7–11 | Pequeno/Médio | Pronta (`7c89ee3`, `3c07354`, `927c824`, `df06b38`, `4caec6c`); falta conferir no celular |
 | M4 | Seleção e borda | 12–14 | Médio | Pronta (`af1ed6c`, `a282847`, `591a81a`); falta conferir no celular |
-| M5 | Acabamento e distribuição | 15–20 | Médio | A fazer |
+| M5 | Acabamento e distribuição | 15–20 | Médio | Pronta (`19e2de3`, `ce0fe7c`, `4df8278`, `29940a1`, `c522c76`, `2be321b`); falta conferir no celular, principalmente o item 17 |
 
 As etapas M1–M5 daqui não são as fases M1–M4 do PLANO_MOBILE.md.
 Esforço por item: **P** (mudança localizada), **M** (vários arquivos, plugin ou decisão de interface).
@@ -157,7 +157,7 @@ corrompidos), `framing.test.ts` e um teste dos nomes.
 | 4 | Restaurar sozinho ou perguntar? | Perguntar, com "Continuar" em destaque |
 | 4 | Salvar também as fotos do celular (IndexedDB)? | Não na primeira versão |
 | 12 | Misturar fotos do celular e posts do Danbooru? | Deixar para depois da bandeja |
-| 17 | Plugin pronto ou código nativo? | Decidir após testar o plugin nas versões de Android que você usa |
+| 17 | Plugin pronto ou código nativo? | Decidido: código próprio (`GalleryPlugin.java`), sem dependência nova; só o Android 7 a 9 pede permissão |
 
 ## Fora deste plano
 

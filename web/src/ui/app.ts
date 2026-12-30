@@ -25,10 +25,11 @@ import { ImgChestAuthError, uploadCustoms } from "../core/imgchest";
 import { mudaeCommands, suggestTitle } from "../core/mudae";
 import { autoSelect, parseAvoidTags } from "../core/scorer";
 import { packSession, readSession, type SessionData, type SessionView } from "../core/session";
+import { newerVersion } from "../core/update";
 import { markUsed, usedPosts } from "../core/used-posts";
 import { h, store } from "./dom";
 import { createEditor } from "./editor";
-import { copyText, handleBackButton, shareNative, type PngFile } from "./native";
+import { appVersion, copyText, handleBackButton, saveToGallery, shareNative, type PngFile } from "./native";
 import { createNotice } from "./notice";
 import { createScrollMemory } from "./scroll";
 
@@ -108,6 +109,8 @@ interface UploadState {
 }
 
 const root = document.getElementById("app") as HTMLElement;
+/** APK mais novo, sempre no mesmo endereço (.github/workflows/android.yml). */
+const APK_URL = "https://github.com/xGanne/CustomMaker/releases/download/android-teste/CustomMaker.apk";
 let masksPromise: Promise<BorderMasks> | null = null;
 
 /** Máscaras das bordas (arquivo do próprio app). Falhou: a próxima chamada tenta de novo. */
@@ -219,7 +222,7 @@ function resumeCard(saved: SessionData): HTMLElement {
   const { posts, photos, upload } = saved;
   const queries = [...new Set([...saved.origins.values()].filter(Boolean))];
   const from = queries.length > 1 ? ` de ${queries.length} buscas` : queries.length ? ` de ${queries[0]}` : "";
-  return h("section.resume", {},
+  return h("section.panel.resume", {},
     h("h2", {}, posts.length ? "Continuar de onde parou?" : "Da última vez"),
     posts.length
       ? h("p", {}, `${plural(posts.length, "imagem escolhida", "imagens escolhidas")}${from}.`)
@@ -373,6 +376,40 @@ function pickedView(): HTMLElement {
     h("footer.actions", {}, frameButton));
 }
 
+// ── Versão nova ─────────────────────────────────────────────────────────
+
+let updateVersion: string | null = null;
+
+/** Só no app. Qualquer falha (sem internet, GitHub fora) é ignorada: não atrapalha o uso. */
+async function lookForUpdate(): Promise<void> {
+  try {
+    const version = await newerVersion(await appVersion());
+    if (version === store.get<string>("updateDismissed", "")) return;
+    updateVersion = version;
+    showUpdate();
+  } catch {
+    // tenta de novo na próxima vez que o app abrir
+  }
+}
+
+/** Preenche o lugar do aviso na tela inicial, sem redesenhá-la: a pessoa pode estar digitando. */
+function showUpdate(slot = document.getElementById("atualizacao")): void {
+  const version = updateVersion;
+  slot?.replaceChildren(...(version ? [h("section.panel.update", {},
+    h("h2", {}, `Versão ${version} disponível`),
+    h("p", {}, "Baixe e abra o arquivo: ela é instalada por cima, sem perder nada."),
+    h("div.toolbar", {},
+      h("a.button.primary", { href: APK_URL, target: "_blank" }, "Baixar"),
+      h("button.button", {
+        type: "button",
+        onclick: () => {
+          store.set("updateDismissed", version);
+          updateVersion = null;
+          showUpdate();
+        },
+      }, "Agora não")))] : []));
+}
+
 // ── Buscar ──────────────────────────────────────────────────────────────
 
 let suggestAbort: AbortController | null = null;
@@ -464,7 +501,23 @@ function selectField(label: string, options: string[], value: string, onChange: 
   return h("label.field", {}, label, select);
 }
 
-function searchView(): HTMLElement {
+/** Botão que abre as fotos do aparelho e segue para Enquadrar. */
+function photoButton(primary: boolean): HTMLElement {
+  const input = h("input.file-input", {
+    type: "file", accept: "image/*", multiple: true,
+    onchange: () => {
+      state.photos = [...(input.files ?? [])];
+      if (state.photos.length) {
+        state.editIndex = 0;
+        navigate("enquadrar");
+      }
+    },
+  });
+  return h(primary ? "label.button.primary.wide" : "label.button.wide", {}, "Usar fotos do celular", input);
+}
+
+/** Busca no Danbooru: só no app Android (core/network.ts explica por quê). */
+function searchForm(): HTMLElement[] {
   const list = h("datalist", { id: "sugestoes" });
   const input = h("input", {
     type: "search", value: state.search.query, placeholder: "ex.: hatsune_miku", list: "sugestoes",
@@ -474,57 +527,64 @@ function searchView(): HTMLElement {
       onQueryInput(input, list);
     },
   });
-  const photoInput = h("input", {
-    type: "file", accept: "image/*", multiple: true, hidden: true,
-    onchange: () => {
-      state.photos = [...(photoInput.files ?? [])];
-      if (state.photos.length) {
-        state.editIndex = 0;
-        navigate("enquadrar");
-      }
-    },
-  });
   const recent = store.get<string[]>("recent", []);
+  const form = h("form.search", {
+    onsubmit: (event: Event) => {
+      event.preventDefault();
+      input.blur(); // fecha o teclado
+      void startSearch();
+    },
+  },
+  h("label.field.wide", {}, "Tags", input, list),
+  selectField("Classificação", Object.keys(rules.danbooru.ratingTags), state.search.rating, (v) => {
+    state.search.rating = v;
+  }),
+  selectField("Ordenar", Object.keys(rules.danbooru.sortTags), state.search.sort, (v) => {
+    state.search.sort = v;
+  }),
+  h("label.check", {}, h("input", {
+    type: "checkbox", checked: state.search.portraitOnly,
+    onchange: (event: Event) => {
+      state.search.portraitOnly = (event.target as HTMLInputElement).checked;
+    },
+  }), "Só imagens em pé (retrato)"),
+  h("button.button.primary.wide", { type: "submit" }, "Buscar"));
+  const chips = h("div.chips", {}, ...recent.map((query) => h("button.chip", {
+    type: "button",
+    onclick: () => {
+      state.search.query = query;
+      void startSearch();
+    },
+  }, query)));
+  return recent.length ? [form, chips] : [form];
+}
+
+/** No navegador a busca não funciona: em vez dela, o convite para o app. */
+function appInvite(): HTMLElement {
+  return h("section.panel", {},
+    h("h2", {}, "Busca no Danbooru"),
+    h("p", {}, "Procurar imagens pelo nome do personagem só funciona no app para Android."),
+    h("a.button.wide", { href: APK_URL }, "Baixar o app para Android"));
+}
+
+function searchView(): HTMLElement {
+  const native = isNativeApp();
+  const updateSlot = h("div#atualizacao", {});
+  showUpdate(updateSlot);
   return h("section.view", {},
     h("header.home", {},
       h("h1", {}, "CustomMaker"),
       h("button.icon", { type: "button", "aria-label": "Configurações", onclick: () => navigate("config") }, "⚙")),
     h("header", {},
-      h("p.hint", {}, "Busque no Danbooru, escolha as imagens e gere as customs do Mudae.")),
+      h("p.hint", {}, native
+        ? "Busque no Danbooru, escolha as imagens e gere as customs do Mudae."
+        : "Escolha fotos, enquadre e gere as customs do Mudae.")),
     state.resume ? resumeCard(state.resume) : null,
+    updateSlot,
     !state.resume && state.selected.size
       ? h("button.button.wide", { type: "button", onclick: () => navigate("escolhidas") }, `Ver escolhidas (${state.selected.size})`)
       : null,
-    h("form.search", {
-      onsubmit: (event: Event) => {
-        event.preventDefault();
-        input.blur(); // fecha o teclado
-        void startSearch();
-      },
-    },
-    h("label.field.wide", {}, "Tags", input, list),
-    selectField("Classificação", Object.keys(rules.danbooru.ratingTags), state.search.rating, (v) => {
-      state.search.rating = v;
-    }),
-    selectField("Ordenar", Object.keys(rules.danbooru.sortTags), state.search.sort, (v) => {
-      state.search.sort = v;
-    }),
-    h("label.check", {}, h("input", {
-      type: "checkbox", checked: state.search.portraitOnly,
-      onchange: (event: Event) => {
-        state.search.portraitOnly = (event.target as HTMLInputElement).checked;
-      },
-    }), "Só imagens em pé (retrato)"),
-    h("button.button.primary.wide", { type: "submit" }, "Buscar")),
-    recent.length ? h("div.chips", {}, ...recent.map((query) => h("button.chip", {
-      type: "button",
-      onclick: () => {
-        state.search.query = query;
-        void startSearch();
-      },
-    }, query))) : null,
-    h("div.or", {}, "ou"),
-    h("label.button.wide", {}, "Usar fotos do celular", photoInput));
+    ...(native ? [...searchForm(), h("div.or", {}, "ou"), photoButton(false)] : [photoButton(true), appInvite()]));
 }
 
 // ── Escolher ────────────────────────────────────────────────────────────
@@ -579,9 +639,9 @@ async function runAuto(): Promise<void> {
     const elsewhere = result.posts.filter((p) => !state.posts.some((q) => q.id === p.id)).length;
     const parts = [
       result.posts.length
-        ? `${result.posts.length} escolhida(s) ${where} — revise e toque em Gerar.`
+        ? `${result.posts.length} escolhida(s) ${where} — revise e toque em Enquadrar.`
         : `Nada ${where} parece um bom custom (quadrinho, P&B, grupo, sem personagem...). Tente outra busca.`,
-      elsewhere ? `${elsewhere} de outras páginas (→ para ver).` : "",
+      elsewhere ? `${elsewhere} de outras páginas: veja em Escolhidas.` : "",
       result.excluded ? `${result.excluded} questionável/explícito fora.` : "",
       result.used ? `${result.used} já usada(s) antes, fora.` : "",
       result.posts.length && result.posts.length < count ? `Só ${result.posts.length} de ${count} pareceram bons.` : "",
@@ -773,20 +833,12 @@ async function buildAll(grid: HTMLElement): Promise<void> {
     setBuildStatus(`${message}. Toque em Voltar e entre de novo para tentar outra vez.`);
     return;
   }
-  let renderMs = 0;
-  let rendered = 0;
   for (const [index, item] of list.entries()) {
     if (run !== generation) return; // trocou cor/estilo no meio: recomeçou
     setBuildStatus(`Gerando ${index + 1} de ${list.length}...`);
     const card = grid.children[index] as HTMLElement;
     try {
-      const fresh = crops.get(item.key)?.framing !== framingOf(item);
-      const started = performance.now();
       const cropped = await cropFor(item);
-      if (fresh) {
-        renderMs += performance.now() - started;
-        rendered++;
-      }
       const custom = applyBorder(cropped, state.style, state.color, borderMasks);
       const png = new Blob([(await encodeInBackground(custom)) as BlobPart], { type: "image/png" });
       if (run !== generation) return;
@@ -804,8 +856,7 @@ async function buildAll(grid: HTMLElement): Promise<void> {
       card.replaceChildren(h("p.hint", {}, `Falhou: ${(error as Error).message}`));
     }
   }
-  const timing = rendered ? ` Tempo médio por custom no aparelho: ${Math.round(renderMs / rendered)} ms (download + render).` : "";
-  setBuildStatus(`${built.length} de ${list.length} custom(s) prontas.${timing}`);
+  setBuildStatus(`${built.length} de ${list.length} custom(s) prontas.`);
 }
 
 async function shareFiles(pngs: PngFile[]): Promise<void> {
@@ -909,6 +960,16 @@ function borderOverlay(borderMasks: BorderMasks): Raster {
 
 const framingHistory = createFramingHistory();
 
+/** A dica dos gestos aparece nas primeiras vezes que a tela abre; trocar de imagem não conta. */
+const GESTURE_HINT_TIMES = 3;
+let gestureHint = false;
+
+function openedFraming(): void {
+  const times = store.get<number>("gestureHints", 0);
+  gestureHint = times < GESTURE_HINT_TIMES;
+  if (gestureHint) store.set("gestureHints", times + 1);
+}
+
 function frameView(): HTMLElement {
   const list = items();
   state.editIndex = Math.max(0, Math.min(state.editIndex, list.length - 1));
@@ -960,7 +1021,7 @@ function frameView(): HTMLElement {
     h("header.bar", {},
       h("button.icon", { type: "button", "aria-label": "Voltar", onclick: () => history.back() }, "←"),
       h("div.title", {}, h("strong", {}, `Enquadrar · ${state.editIndex + 1} de ${list.length}`),
-        h("span.hint", {}, "Arraste para mover · dois dedos para zoom · toque duplo para encaixar"))),
+        gestureHint ? h("span.hint", {}, "Arraste para mover · dois dedos para zoom · toque duplo para encaixar") : null)),
     editor.element,
     h("div.toolbar", {}, ...borderControls(refreshOverlay),
       h("button.button", { type: "button", onclick: () => editor.fit() }, "Encaixar"),
@@ -986,6 +1047,42 @@ async function latestBuild(): Promise<void> {
     const current = building;
     await current;
     if (current === building) return;
+  }
+}
+
+let saving = false;
+
+/** Salva na galeria todas as customs desta tela, uma por vez; para na primeira falha. */
+async function saveAll(): Promise<void> {
+  if (saving) return;
+  saving = true;
+  try {
+    notice.show("Terminando de gerar as customs...", "progress");
+    await latestBuild();
+    if (currentView() !== "gerar") return; // saiu da tela: a geração parou no meio
+    const files = [...built];
+    if (!files.length) {
+      notice.show("Nenhuma custom pronta para salvar.", "error");
+      return;
+    }
+    const ids = files.map((file) => builtPosts.get(file)); // antes: uma geração nova limpa o mapa
+    let saved = 0;
+    let problem = "";
+    for (const file of files) {
+      if (currentView() === "gerar") notice.show(`Salvando ${saved + 1} de ${files.length}...`, "progress");
+      try {
+        await saveToGallery(file);
+        saved++;
+      } catch (error) {
+        problem = (error as Error).message || "falha ao gravar";
+        break;
+      }
+    }
+    markUsed(ids.slice(0, saved).filter((id): id is number => id !== undefined));
+    if (problem) notice.show(`${saved} de ${files.length} customs salvas na galeria. Parou: ${problem}.`, "error");
+    else notice.show(`${plural(saved, "custom salva", "customs salvas")} na galeria, em Imagens › CustomMaker.`);
+  } finally {
+    saving = false;
   }
 }
 
@@ -1130,10 +1227,11 @@ function generateView(): HTMLElement {
   const view = h("section.view", {},
     h("header.bar", {},
       h("button.icon", { type: "button", "aria-label": "Voltar", onclick: () => history.back() }, "←"),
-      h("div.title", {}, h("strong", {}, `${list.length} custom(s)`),
-        h("span.hint", {}, "Como você enquadrou (o que não passou pela tela de enquadrar usa o encaixe automático)"))),
+      h("div.title", {}, h("strong", {}, `${list.length} custom(s)`))),
     h("div.toolbar", {}, ...borderControls(rebuildSoon)),
     h("p.hint#status", {}, ""),
+    // no navegador o rodapé já tem "Baixar"
+    isNativeApp() ? h("button.button.wide.save", { type: "button", onclick: () => void saveAll() }, "Salvar na galeria") : null,
     grid,
     h("section.upload", {},
       h("label.field.wide", {}, "Nome da custom no Mudae", titleInput),
@@ -1191,17 +1289,19 @@ function configView(): HTMLElement {
             notice.show("Token apagado deste aparelho.");
           },
         }, "Esquecer token")),
-      h("label.field.wide", {}, "Tags que o ★ Auto evita", avoid),
-      h("p.hint", {}, "Pesam contra, não excluem. Questionável e explícito ficam sempre de fora. Vazio: não evita nenhuma."),
-      h("button.button", {
-        type: "button",
-        onclick: () => {
-          avoid.value = rules.scorer.defaultAvoidTags;
-          store.set("avoidTags", null);
-        },
-      }, "Voltar à lista padrão"),
-      h("label.field.wide", {}, "Resultados por página", pageSize),
-      h("p.hint", {}, "Mais resultados dão mais candidatos ao ★ Auto em uma página só.")));
+      // o resto é da busca, que só existe no app
+      ...(isNativeApp() ? [
+        h("label.field.wide", {}, "Tags que o ★ Auto evita", avoid),
+        h("p.hint", {}, "Pesam contra, não excluem. Questionável e explícito ficam sempre de fora. Vazio: não evita nenhuma."),
+        h("button.button", {
+          type: "button",
+          onclick: () => {
+            avoid.value = rules.scorer.defaultAvoidTags;
+            store.set("avoidTags", null);
+          },
+        }, "Voltar à lista padrão"),
+        h("label.field.wide", {}, "Resultados por página", pageSize),
+        h("p.hint", {}, "Mais resultados dão mais candidatos ao ★ Auto em uma página só.")] : [])));
 }
 
 // ── Montagem ────────────────────────────────────────────────────────────
@@ -1220,7 +1320,10 @@ function render(): void {
     return;
   }
   if (view === "escolher" || view === "enquadrar" || view === "gerar") state.lastView = view;
-  if (scroll.beforeRender()) notice.clear(); // tela nova: o aviso era da anterior
+  if (scroll.beforeRender()) {
+    notice.clear(); // tela nova: o aviso era da anterior
+    if (view === "enquadrar") openedFraming();
+  }
   if (view !== "gerar") generation++; // saiu da tela: para de gerar
   const screens: Record<View, () => HTMLElement> = {
     busca: searchView,
@@ -1246,7 +1349,10 @@ export function startApp(): void {
     if (reason?.name !== "AbortError") notice.show(`Erro inesperado: ${reason?.message ?? String(event.reason)}`, "error");
   });
   window.addEventListener("error", (event) => notice.show(`Erro inesperado: ${event.message}`, "error"));
-  if (isNativeApp()) handleBackButton();
+  if (isNativeApp()) {
+    handleBackButton();
+    void lookForUpdate();
+  }
   // saiu do app ou trocou de aba: pode ser a última chance de gravar
   window.addEventListener("visibilitychange", saveNow);
   window.addEventListener("pagehide", saveNow);
@@ -1254,7 +1360,7 @@ export function startApp(): void {
   if (state.resume?.upload) state.upload = { ...state.resume.upload, running: null, progress: "" };
   const params = new URLSearchParams(location.search);
   // ?q=tags abre já buscando (links de busca); ?auto=N roda o ★ Auto em seguida
-  const query = params.get("q");
+  const query = isNativeApp() ? params.get("q") : null;
   render();
   if (query) {
     state.search.query = query;

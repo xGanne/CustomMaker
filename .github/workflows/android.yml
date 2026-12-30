@@ -104,6 +104,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp "$RUNNER_TEMP/CustomMaker.apk" CustomMaker.apk
+          # o app lê "versão X.Y.Z" daqui para avisar que há uma nova (web/src/core/update.ts)
           notes="APK $SIGNED, versão 1.0.${{ github.run_number }}, do commit ${GITHUB_SHA::7}. Para instalar, permita fontes desconhecidas quando o Android pedir."
           if gh release view android-teste >/dev/null 2>&1; then
             gh release upload android-teste CustomMaker.apk --clobber
