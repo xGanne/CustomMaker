@@ -17,6 +17,9 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+# catálogo com centenas de APIs do Google que vem com a biblioteca da IA: ela baixa
+# da internet a descrição da única que usa, então o catálogo só pesaria no exe
+a.datas = [d for d in a.datas if 'discovery_cache' not in d[0].replace('\\', '/').split('/')]
 pyz = PYZ(a.pure)
 
 exe = EXE(
