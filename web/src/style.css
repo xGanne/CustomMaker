@@ -328,8 +328,8 @@ h1 {
   right: calc(10px + var(--safe-right));
   bottom: calc(10px + var(--safe-bottom));
   z-index: 3;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1fr auto;
   align-items: center;
   gap: 4px 10px;
   max-width: 928px;
@@ -355,8 +355,34 @@ h1 {
   border-left-color: var(--danger);
 }
 
+/* celular em pé: texto e ✕ na primeira linha, botão embaixo */
+.notice .icon {
+  grid-row: 1;
+}
+
+.notice .button {
+  grid-area: 2 / 1;
+  justify-self: start;
+  margin-bottom: 4px;
+}
+
+@media (min-width: 600px) {
+  .notice {
+    grid-template-columns: 1fr auto auto;
+  }
+
+  .notice .button {
+    grid-area: 1 / 2;
+    margin: 0;
+  }
+
+  .notice .icon {
+    grid-column: 3;
+  }
+}
+
 .notice-text {
-  flex: 1 1 180px;
+  grid-area: 1 / 1;
   min-width: 0;
   max-height: 30vh;
   padding: 8px 0;

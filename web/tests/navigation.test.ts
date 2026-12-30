@@ -159,3 +159,31 @@ describe("avisos", () => {
     }
   });
 });
+
+describe("token do ImgChest", () => {
+  it("o aviso abre as Configurações, e voltar mantém o título digitado", async () => {
+    await abrirGerar();
+    const titulo = () => $<HTMLInputElement>(".upload input")!;
+    titulo().value = "Miku da neve";
+    titulo().dispatchEvent(new Event("input"));
+    await tocar("Enviar ao ImgChest");
+    expect(aviso()).toContain("token do ImgChest");
+    await avancar("Abrir configurações");
+    const token = $<HTMLInputElement>("input[type=password]")!;
+    token.value = " exemplo ";
+    token.dispatchEvent(new Event("input"));
+    expect(aviso()).toContain("Token salvo");
+    expect(JSON.parse(localStorage.getItem("custommaker:imgchestToken")!)).toBe("exemplo");
+    await voltar();
+    expect(titulo().value).toBe("Miku da neve");
+    expect(document.querySelectorAll(".custom")).toHaveLength(1);
+  });
+
+  it("enviar sem nenhuma custom gerada avisa e não envia", async () => {
+    localStorage.setItem("custommaker:imgchestToken", '"exemplo"');
+    await abrirGerar();
+    await tocar("Enviar ao ImgChest");
+    expect(aviso()).toContain("nenhuma custom pronta");
+    expect(rede.uploadCustoms).not.toHaveBeenCalled();
+  });
+});

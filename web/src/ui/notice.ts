@@ -22,9 +22,17 @@ export function createNotice(): Notice {
   let timer = 0;
   let current: NoticeKind = "info";
 
+  let reserved = 0;
+
   /** Espaço no fim da página, para o aviso não cobrir o que está embaixo. */
   const reserve = () => {
-    document.body.style.paddingBottom = element.hidden ? "" : `${element.offsetHeight}px`;
+    const height = element.hidden ? 0 : element.offsetHeight;
+    const page = document.documentElement;
+    const atEnd = window.innerHeight + window.scrollY >= page.scrollHeight - 4;
+    document.body.style.paddingBottom = height ? `${height}px` : "";
+    // quem já estava no fim continua vendo o fim (o campo do nome, em Gerar)
+    if (atEnd && height > reserved) window.scrollBy(0, height - reserved);
+    reserved = height;
   };
   const clear = (kind?: NoticeKind) => {
     if (kind && kind !== current) return;

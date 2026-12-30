@@ -80,6 +80,8 @@ const state = {
   /** enquadramento escolhido por imagem (Item.key); sem entrada = encaixe automático */
   framings: new Map<string, Framing>(),
   editIndex: 0,
+  /** nome digitado em Gerar, das imagens em `items`: sair da tela não o perde */
+  draft: null as { items: string; title: string } | null,
   /** último envio ao ImgChest (ou o que está em andamento), das imagens em `items` */
   upload: null as UploadState | null,
 };
@@ -682,13 +684,15 @@ function uploadProgress(upload: UploadState, text: string): void {
   if (showingUpload(upload)) notice.show(text, "progress");
 }
 
+const openSettings = { label: "Abrir configurações", onClick: () => navigate("config") };
+
 async function sendToImgChest(title: string): Promise<void> {
   const controller = new AbortController();
   const upload: UploadState = { items: itemsKey(), title, links: [], errors: [], running: controller, progress: "" };
   state.upload = upload;
   showUpload();
   uploadProgress(upload, "Terminando de gerar as customs para enviar...");
-  let outcome: [string, "info" | "error"];
+  let outcome: Parameters<typeof notice.show>;
   try {
     await latestBuild(); // termina de gerar (a geração mais recente) antes de enviar
     const sending = [...built];
@@ -709,7 +713,7 @@ async function sendToImgChest(title: string): Promise<void> {
   } catch (error) {
     const message = error instanceof ImgChestAuthError ? error.message : `Falhou: ${(error as Error).message}`;
     upload.errors = [message];
-    outcome = [message, "error"];
+    outcome = [message, "error", error instanceof ImgChestAuthError ? openSettings : undefined];
   }
   upload.running = null;
   showUpload(true);
@@ -748,10 +752,13 @@ function generateView(): HTMLElement {
   const rebuild = () => {
     building = buildAll(grid);
   };
-  const previous = state.upload?.items === itemsKey() ? state.upload : null;
+  const typed = [state.draft, state.upload].find((saved) => saved?.items === itemsKey());
   const titleInput = h("input", {
-    type: "text", value: previous?.title ?? (state.photos.length ? "" : suggestTitle(state.search.query)),
+    type: "text", value: typed?.title ?? (state.photos.length ? "" : suggestTitle(state.search.query)),
     placeholder: "Nome do personagem no Mudae", autocapitalize: "words", enterkeyhint: "send",
+    oninput: () => {
+      state.draft = { items: itemsKey(), title: titleInput.value };
+    },
   });
   const result = h("div", {});
   const sendButton: HTMLButtonElement = h("button.button.primary", {
@@ -768,7 +775,7 @@ function generateView(): HTMLElement {
         return;
       }
       if (!settings.token) {
-        notice.show("Falta o token do ImgChest: abra as Configurações (⚙ na tela inicial).", "error");
+        notice.show("Falta o token do ImgChest.", "error", openSettings);
         return;
       }
       if (state.upload?.running) {
@@ -808,7 +815,12 @@ function generateView(): HTMLElement {
 function configView(): HTMLElement {
   const token = h("input", {
     type: "password", value: settings.token, placeholder: "cole aqui o token", autocomplete: "off", spellcheck: false,
-    onchange: () => store.set("imgchestToken", token.value.trim()),
+    // a cada mudança, e não ao sair do campo: colou o token, a confirmação já aparece
+    oninput: () => {
+      const value = token.value.trim();
+      store.set("imgchestToken", value);
+      notice.show(value ? "Token salvo neste aparelho." : "Token apagado deste aparelho.");
+    },
   });
   const avoid = h("textarea", {
     rows: 4, value: settings.avoidTags, spellcheck: false,
