@@ -214,6 +214,8 @@ if QT_AVAILABLE:
             self.image_canvas.uncovered_changed.connect(self._on_uncovered_changed)
             self.image_canvas.image_set.connect(self._on_canvas_image_set)
             self.image_canvas.set_guides_pinned(bool(self.app_config.get("canvas_guides_pinned", False)))
+            self.image_canvas.set_view_scale(self.app_config.get("canvas_view_scale", "fit"))
+            self.image_canvas.view_scale_requested.connect(self.set_canvas_view_scale)
             left_layout.addWidget(self.image_canvas)
 
             self._image_counter_label = QLabel("")
@@ -623,6 +625,13 @@ if QT_AVAILABLE:
                     commands.append(Command(
                         f"preset.{preset}", f"Preset: {preset}",
                         lambda p=preset: self._apply_preset_by_name(p), "Preset",
+                    ))
+                from src.qt.widgets.image_canvas import VIEW_SCALES
+                for mode, label in VIEW_SCALES.items():
+                    commands.append(Command(
+                        f"view.scale.{mode}", f"Tamanho na tela: {label}",
+                        lambda m=mode: self.set_canvas_view_scale(m), "Visualizar",
+                        keywords=("ampliar", "aumentar", "custom", "escala"),
                     ))
                 for mode, label in (("auto_fit", "Auto fit"), ("intelligent", "Inteligente (rosto)")):
                     commands.append(Command(
@@ -1094,6 +1103,12 @@ if QT_AVAILABLE:
             self.app_config.set("canvas_guides_pinned", pinned)
             self.app_config.save()
             self.show_status(f"Guias fixas: {'ligadas' if pinned else 'desligadas'} (G).")
+
+        def set_canvas_view_scale(self, mode):
+            """Tamanho da custom na tela (só a visualização), lembrado entre sessões."""
+            self.image_canvas.set_view_scale(mode)
+            self.app_config.set("canvas_view_scale", self.image_canvas.view_scale_mode)
+            self.app_config.save()
 
         def _on_uncovered_changed(self, uncovered):
             """Avisa uma vez por imagem que parte da custom ficaria transparente."""

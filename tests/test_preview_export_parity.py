@@ -222,6 +222,39 @@ class TestPreviewExportParity(unittest.TestCase):
                 action()
                 self._assert_parity(path, label)
 
+    def test_export_is_identical_in_any_view_scale(self):
+        path = self._load(_target_image(800, 1200))
+        bx, by = self.canvas.border_pos
+        self.canvas.set_image_state((bx - 37, by - 22), (310, 465))
+        exports = {}
+        for mode in ("1", "1.5", "2", "fit"):
+            self.window.set_canvas_view_scale(mode)
+            self._assert_parity(path, f"escala {mode}")
+            exports[mode] = capture_export(self.window, path, self.tmp).tobytes()
+        self.assertEqual(len(set(exports.values())), 1)
+
+    def test_mouse_drag_while_enlarged_matches_the_export(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtTest import QTest
+        path = self._load(_target_image(800, 1200))
+        self.window.set_canvas_view_scale("2")
+        viewport = self.canvas.viewport()
+        center = viewport.rect().center()
+        start = self.canvas.image_item.pos()
+        QTest.mousePress(viewport, compat.Qt.LeftButton, compat.Qt.NoModifier, center)
+        QTest.mouseMove(viewport, center + QPoint(30, 51))
+        QTest.mouseMove(viewport, center + QPoint(41, 71))
+        QTest.mouseRelease(viewport, compat.Qt.LeftButton, compat.Qt.NoModifier, center + QPoint(41, 71))
+        moved = self.canvas.image_item.pos() - start
+        self.assertAlmostEqual(moved.y(), 35.5, delta=5)  # metade da distância na tela
+        self._assert_parity(path, "arrasto em 2x")
+
+    def test_view_scale_is_remembered(self):
+        from src.core.app_config import AppConfig
+        self.assertEqual(self.canvas.view_scale_mode, "fit")
+        self.window.set_canvas_view_scale("1.5")
+        self.assertEqual(AppConfig().get("canvas_view_scale"), "1.5")
+
     def test_after_resizing_the_window(self):
         path = self._load(_target_image(800, 1200))
         self.window.apply_auto_fit()
