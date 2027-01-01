@@ -46,17 +46,16 @@ com as fotos do aparelho. A busca no Danbooru só funciona no app.
 
 ## Configuração
 
-Crie um arquivo `.env` (no exe ele fica em `%LOCALAPPDATA%\CustomMaker\`; rodando pelo código,
-na raiz do projeto):
+Para enviar ao ImgChest, cole o seu token em Configurações › Exportação. A conta do Danbooru (opcional,
+libera mais tags por busca) fica em Configurações › Danbooru.
+
+Os dois são salvos só no arquivo `.env` (no exe ele fica em `%LOCALAPPDATA%\CustomMaker\`; rodando pelo
+código, na raiz do projeto). Ali também vai a chave do Gemini, opcional, que habilita a geração de
+descrições na aba IA:
 
 ```sh
-IMG_CHEST_API_TOKEN=seu_token_aqui
 GEMINI_API_KEY=sua_chave_gemini_aqui
 ```
-
-`IMG_CHEST_API_TOKEN` é necessário para upload. `GEMINI_API_KEY` é opcional e habilita a
-geração de descrições na aba IA. A conta do Danbooru (opcional, libera mais tags por busca) é
-configurada em Configurações › Danbooru e também fica só no `.env`.
 
 As preferências ficam em `custommaker_config.json`, na mesma pasta do `.env`.
 

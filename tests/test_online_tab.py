@@ -570,7 +570,7 @@ class TestGenerateCustoms(unittest.TestCase):
         main.choose_directory = lambda _title: os.path.join(self.tmp, "out")
         main.reviews = []
         main.open_review = lambda paths=None, summary=None: main.reviews.append((list(paths or []), summary))
-        main.uploader = SimpleNamespace(api_token="token", reload_token=lambda: "token")
+        main.ensure_imgchest_token = lambda: True
         main.batch_calls = []
 
         class FakeBatch:

@@ -832,9 +832,7 @@ if QT_AVAILABLE:
 
             title = out_dir = None
             if destination == "imgchest":
-                uploader = self.main_window.uploader
-                if not getattr(uploader, "api_token", None) and not uploader.reload_token():
-                    self.main_window._show_missing_token_dialog()
+                if not self.main_window.ensure_imgchest_token():
                     return
                 from src.qt.compat import QInputDialog
                 title, ok = QInputDialog.getText(

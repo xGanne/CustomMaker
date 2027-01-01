@@ -10,9 +10,10 @@ from dotenv import dotenv_values
 from src.config.settings import IMG_CHEST_API_TOKEN, UPLOAD_BATCH_SIZE
 
 
-# .env editado pelo usuário a partir do aviso de token ausente (F6)
+# .env onde as Configurações gravam o token
 from src.core.env_file import ENV_FILE  # noqa: E402
-ENV_TEMPLATE = "IMG_CHEST_API_TOKEN=seu_token_aqui\n"
+
+IMG_CHEST_TOKEN_KEY = "IMG_CHEST_API_TOKEN"
 
 
 logger = logging.getLogger(__name__)
@@ -22,7 +23,8 @@ logger = logging.getLogger(__name__)
 _PLACEHOLDER_TOKENS = {"seu_token_aqui"}
 
 
-def _normalize_token(token):
+def normalize_token(token):
+    """Token sem espaços, ou None se estiver vazio ou for só o modelo do .env."""
     token = (token or "").strip()
     if not token or token.lower() in _PLACEHOLDER_TOKENS:
         return None
@@ -31,7 +33,7 @@ def _normalize_token(token):
 
 class ImgChestUploader:
     def __init__(self, api_token=None, session=None):
-        self.api_token = _normalize_token(api_token) or _normalize_token(IMG_CHEST_API_TOKEN)
+        self.api_token = normalize_token(api_token) or normalize_token(IMG_CHEST_API_TOKEN)
         self._session = session  # sem sessão: criada no primeiro envio (ver session)
 
     @property
@@ -47,11 +49,11 @@ class ImgChestUploader:
         self._session = value
 
     def reload_token(self, env_file=None):
-        """Relê o token do .env — editar o arquivo não exige reiniciar o app (F6)."""
+        """Relê o token do .env, sem reiniciar o app. Sem token no arquivo, mantém o atual."""
         env_file = env_file or ENV_FILE
         token = None
         if os.path.exists(env_file):
-            token = _normalize_token(dotenv_values(env_file).get("IMG_CHEST_API_TOKEN"))
+            token = normalize_token(dotenv_values(env_file).get(IMG_CHEST_TOKEN_KEY))
         if token:
             self.api_token = token
         return self.api_token
@@ -98,7 +100,7 @@ class ImgChestUploader:
         if not self.api_token:
             raise ValueError(
                 "Token da API ImgChest não configurado. "
-                "Edite o arquivo .env na pasta do programa e defina IMG_CHEST_API_TOKEN."
+                "Cole o seu em Configurações › Exportação."
             )
 
         headers = {"Authorization": f"Bearer {self.api_token}"}

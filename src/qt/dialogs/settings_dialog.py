@@ -28,24 +28,31 @@ if QT_AVAILABLE:
             super().__init__(parent)
             self.app_config = app_config
             self.theme_changed = False
+            self.imgchest_token_changed = False
             self.setWindowTitle("Configurações")
             self.resize(540, 480)
             self.setModal(True)
 
             layout = QVBoxLayout(self)
-            tabs = QTabWidget()
+            tabs = self.tabs = QTabWidget()
             layout.addWidget(tabs, 1)
 
             tabs.addTab(self._build_appearance_tab(), "Aparência")
             tabs.addTab(self._build_ai_tab(), "IA")
             tabs.addTab(self._build_danbooru_tab(), "Danbooru")
-            tabs.addTab(self._build_export_tab(), "Exportação")
+            self._export_tab = self._build_export_tab()
+            tabs.addTab(self._export_tab, "Exportação")
             tabs.addTab(self._build_performance_tab(), "Performance")
 
             buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
             buttons.accepted.connect(self._save)
             buttons.rejected.connect(self.reject)
             layout.addWidget(buttons)
+
+        def show_imgchest_token(self):
+            """Abre já no campo do token (aviso de token ausente)."""
+            self.tabs.setCurrentWidget(self._export_tab)
+            self._imgchest_token.setFocus()
 
         # ── Aba Aparência (M7) ────────────────────────────────────────────
 
@@ -99,6 +106,23 @@ if QT_AVAILABLE:
             note.setWordWrap(True)
             note.setStyleSheet(f"color: {tokens()['text_muted']}; font-size: 11px; margin-top: 8px;")
             layout.addWidget(note)
+
+            layout.addSpacing(12)
+            from src.core.env_file import read_env_values
+            from src.core.uploader import IMG_CHEST_TOKEN_KEY, normalize_token
+            token_form = QFormLayout()
+            self._imgchest_token = QLineEdit(normalize_token(read_env_values().get(IMG_CHEST_TOKEN_KEY)) or "")
+            self._imgchest_token.setEchoMode(QLineEdit.Password)
+            self._imgchest_token.setPlaceholderText("cole aqui o token")
+            token_form.addRow("Token do ImgChest:", self._imgchest_token)
+            layout.addLayout(token_form)
+            token_note = QLabel(
+                "Necessário para enviar as customs. Pegue em imgchest.com › Settings › API. "
+                "Fica salvo só neste computador e só é enviado ao ImgChest."
+            )
+            token_note.setWordWrap(True)
+            token_note.setStyleSheet(f"color: {tokens()['text_muted']}; font-size: 11px;")
+            layout.addWidget(token_note)
             layout.addStretch(1)
             return widget
 
@@ -297,17 +321,25 @@ if QT_AVAILABLE:
             self.app_config.set("export_size_warn_mb", float(self._size_warn_mb.value()))
             from src.core.danbooru import DANBOORU_API_KEY_KEY, DANBOORU_LOGIN_KEY
             from src.core.env_file import read_env_values, update_env_values
-            account = {
+            from src.core.uploader import IMG_CHEST_TOKEN_KEY, normalize_token
+            secrets = {
                 DANBOORU_LOGIN_KEY: self._danbooru_login.text().strip(),
                 DANBOORU_API_KEY_KEY: self._danbooru_api_key.text().strip(),
+                IMG_CHEST_TOKEN_KEY: normalize_token(self._imgchest_token.text()) or "",
             }
             current = read_env_values()
-            if any((current.get(k) or "") != v for k, v in account.items()):
+            current[IMG_CHEST_TOKEN_KEY] = normalize_token(current.get(IMG_CHEST_TOKEN_KEY))
+            changed = {k: v for k, v in secrets.items() if (current.get(k) or "") != v}
+            if changed:
                 try:
-                    update_env_values(account)
+                    update_env_values(changed)
+                    self.imgchest_token_changed = IMG_CHEST_TOKEN_KEY in changed
                 except OSError as exc:
                     from src.qt.compat import QMessageBox
-                    QMessageBox.warning(self, "Configurações", f"Não foi possível salvar a conta no .env: {exc}")
+                    QMessageBox.warning(
+                        self, "Configurações",
+                        f"Não foi possível salvar a conta do Danbooru e o token do ImgChest: {exc}",
+                    )
 
             workers = self._max_workers.value()
             self.app_config.set("max_workers", workers if workers > 0 else None)

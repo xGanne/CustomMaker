@@ -188,8 +188,7 @@ class ExportMixin:
         if not self.editor_state.image_list:
             self.show_warning("Upload", "Nenhuma imagem carregada.")
             return
-        if not getattr(self.uploader, "api_token", None) and not self.uploader.reload_token():
-            self._show_missing_token_dialog()
+        if not self.ensure_imgchest_token():
             return
         from src.qt.compat import QInputDialog
         album_title, ok = QInputDialog.getText(self, "Upload ImgChest", "Título do álbum:")
@@ -294,36 +293,25 @@ class ExportMixin:
             maximum=max(1, len(self.editor_state.image_list)),
         )
 
-    def _show_missing_token_dialog(self):
-        """F6: explica o token ausente e oferece abrir o .env para edição."""
-        from src.core.uploader import ENV_FILE, ENV_TEMPLATE
+    def ensure_imgchest_token(self):
+        """True se dá para enviar. Sem token, avisa e leva ao campo nas
+        Configurações; salvando ali, o envio segue de onde parou."""
+        if getattr(self.uploader, "api_token", None) or self.uploader.reload_token():
+            return True
         from src.qt.compat import QMessageBox
-        from src.utils.file_reveal import open_with_default_app
 
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Warning)
         box.setWindowTitle("Upload")
-        box.setText("Token da API ImgChest não configurado.")
-        box.setInformativeText(
-            "Defina IMG_CHEST_API_TOKEN no arquivo .env com o seu token real "
-            "(o valor 'seu_token_aqui' é apenas um modelo). Depois de salvar o "
-            "arquivo, clique em ImgChest de novo — não precisa reiniciar.\n\n"
-            f"Arquivo: {ENV_FILE}"
-        )
-        open_button = box.addButton("Abrir .env", QMessageBox.AcceptRole)
+        box.setText("Falta o token do ImgChest.")
+        box.setInformativeText("Cole o seu token em Configurações › Exportação. O envio continua em seguida.")
+        open_button = box.addButton("Abrir Configurações", QMessageBox.AcceptRole)
         box.addButton(QMessageBox.Close)
         box.exec()
         if box.clickedButton() is not open_button:
-            return
-        if not os.path.exists(ENV_FILE):
-            try:
-                with open(ENV_FILE, "w", encoding="utf-8") as file_obj:
-                    file_obj.write(ENV_TEMPLATE)
-            except OSError as exc:
-                self.show_error("Upload", f"Não foi possível criar o .env: {exc}")
-                return
-        if not open_with_default_app(ENV_FILE):
-            self.show_error("Upload", f"Não foi possível abrir o arquivo:\n{ENV_FILE}")
+            return False
+        self._open_settings(imgchest_token=True)
+        return bool(self.uploader.api_token)
 
     # comandos do Mudae vivem no core (usados também pelo modo --batch)
     mudae_command = staticmethod(_mudae.mudae_command)
