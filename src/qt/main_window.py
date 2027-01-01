@@ -1396,8 +1396,32 @@ if QT_AVAILABLE:
                 self.navigate_images(-1)
             elif event.key() == Qt.Key_Right and event.modifiers() == Qt.NoModifier:
                 self.navigate_images(1)
+            elif self._handle_framing_key(event):
+                pass
             else:
                 super().keyPressEvent(event)
+
+        _NUDGE_KEYS = {
+            Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, -1), Qt.Key_Down: (0, 1),
+        }
+
+        def _handle_framing_key(self, event):
+            """Shift+setas movem 1 px, Ctrl+Shift+setas 10 px; +/- dão zoom."""
+            modifiers = event.modifiers() & ~Qt.KeypadModifier
+            direction = self._NUDGE_KEYS.get(event.key())
+            if direction and modifiers in (Qt.ShiftModifier, Qt.ShiftModifier | Qt.ControlModifier):
+                step = 10 if modifiers & Qt.ControlModifier else 1
+                self.image_canvas.nudge(direction[0] * step, direction[1] * step, event.isAutoRepeat())
+                return True
+            # "+" costuma pedir Shift; "=" é a mesma tecla sem ele
+            if modifiers in (Qt.NoModifier, Qt.ShiftModifier):
+                if event.key() in (Qt.Key_Plus, Qt.Key_Equal):
+                    self.image_canvas.zoom_step(1, event.isAutoRepeat())
+                    return True
+                if event.key() == Qt.Key_Minus:
+                    self.image_canvas.zoom_step(-1, event.isAutoRepeat())
+                    return True
+            return False
 
         def keyReleaseEvent(self, event):
             if event.key() in (Qt.Key_QuoteLeft, Qt.Key_B) and not event.isAutoRepeat():

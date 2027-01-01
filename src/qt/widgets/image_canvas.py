@@ -222,7 +222,7 @@ if QT_AVAILABLE:
             self._loupe = None  # lupa do Pick Color, criada no primeiro uso
             self._zoom_factor = 1.0  # B4
             self._natural_size = None  # M8: tamanho do original (referência do 100%)
-            self._last_wheel_time = 0.0  # F8: debounce do snapshot de undo
+            self._last_gesture = (None, 0.0)  # (nome, hora): ver _begin_gesture
             # C2: before/after toggle state
             self._before_after_active = False
             self._original_image = None
@@ -233,7 +233,8 @@ if QT_AVAILABLE:
             self._zoom_label.setObjectName("CanvasZoomLabel")
             self._zoom_label.setToolTip(
                 "Zoom da imagem em relação ao tamanho natural\n"
-                "Roda: ajuste fino · Ctrl+Roda: zoom rápido\n"
+                "Roda ou +/-: ajuste fino · Ctrl+Roda: zoom rápido\n"
+                "Shift+setas: mover 1 px · Ctrl+Shift+setas: 10 px\n"
                 "Ctrl+0: 100% · Alt+B: ajustar à borda"
             )
             self._zoom_label.setVisible(False)
@@ -526,6 +527,7 @@ if QT_AVAILABLE:
             self._base_pixmap = None
             self._current_size = None
             self._natural_size = None
+            self._last_gesture = (None, 0.0)  # a próxima imagem começa o próprio passo
             self._original_image = None
             self._before_after_active = False
             self._saved_edit_pos = None
@@ -803,6 +805,35 @@ if QT_AVAILABLE:
             self._show_guides(self._guides_pinned)
             self._update_uncovered()
 
+        # ── Ajuste fino: roda e teclado ─────────────────────────────────────
+
+        def _begin_gesture(self, name, repeating=False):
+            """Ticks da roda ou toques seguidos da mesma tecla são um passo só de
+            desfazer: novo passo se o último foi há mais de 0,5 s (`repeating`:
+            tecla mantida pressionada, cuja primeira repetição demora mais)."""
+            last_name, last_time = self._last_gesture
+            now = time.monotonic()
+            if name != last_name or (now - last_time > 0.5 and not repeating):
+                self.interaction_started.emit(name)
+            self._last_gesture = (name, now)
+
+        def nudge(self, dx, dy, repeating=False):
+            """Move a imagem (dx, dy) pixels da custom."""
+            if self.image_item is None or self._current_size is None or self._before_after_active:
+                return
+            self._begin_gesture("Mover", repeating)
+            pos = self.image_item.pos()
+            self.set_image_state((int(pos.x()) + dx, int(pos.y()) + dy), self._current_size)
+
+        def zoom_step(self, direction, repeating=False):
+            """Zoom fino pelo teclado, em torno do centro da custom."""
+            if self.image_item is None or self._current_size is None or self._before_after_active:
+                return
+            self._begin_gesture("Zoom", repeating)
+            bx, by = self._border_pos
+            factor = ZOOM_STEP_FINE if direction > 0 else 1 / ZOOM_STEP_FINE
+            self.zoom_by(factor, anchor=(bx + BORDA_WIDTH / 2, by + BORDA_HEIGHT / 2))
+
         # ── B4: zoom via wheel ─────────────────────────────────────────────
 
         def wheelEvent(self, event):
@@ -810,12 +841,7 @@ if QT_AVAILABLE:
                 event.ignore()  # a vista não rola
                 return
 
-            # F8: uma sequência de ticks é um único gesto — só cria snapshot de
-            # undo se o último tick foi há mais de 0,5s
-            now = time.monotonic()
-            if now - self._last_wheel_time > 0.5:
-                self.interaction_started.emit("Zoom")
-            self._last_wheel_time = now
+            self._begin_gesture("Zoom")
             delta = event.angleDelta().y()
             if delta == 0:
                 event.accept()
