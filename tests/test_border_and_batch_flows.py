@@ -53,6 +53,53 @@ class TestBorderAndBatchFlows(unittest.TestCase):
         problem = wait_for_image(self.app, self.window)
         self.assertFalse(problem, problem)
 
+    # ── Troca de imagem ─────────────────────────────────────────────────
+
+    def _count_builds(self, action):
+        with patch.object(self.canvas, "set_image", wraps=self.canvas.set_image) as build:
+            action()
+            self._settle()
+        return build.call_count
+
+    def test_switching_to_a_cached_image_builds_it_once(self):
+        self._load()
+        for index in (1, 0, 2, 1):
+            self.assertEqual(self._count_builds(lambda: self.window.load_image(index)), 1, index)
+            self.assertEqual(self.window.current_path, self.paths[index])
+
+    def test_neighbours_are_ready_before_the_user_gets_there(self):
+        self.paths = self._images("b", 6)
+        self._load()
+        self.assertEqual(set(self.window._preview_cache), set(self.paths[:2]))
+        self.window.load_image(3)
+        self._settle()
+        self.assertEqual(set(self.window._preview_cache), set(self.paths[:5]))
+
+    def test_preloading_never_pushes_out_the_current_image(self):
+        self._load()
+        one = self.window._estimate_image_bytes(self.window._preview_cache[self.paths[0]])
+        self.window._preview_cache_limit_bytes = int(one * 1.5)  # cabe uma prévia, não três
+        self.window.load_image(2)
+        self._settle()
+        self.assertEqual(list(self.window._preview_cache), [self.paths[2]])
+
+    def test_navigating_cancels_the_preloading(self):
+        self._load()
+        self.window._clear_preview_cache()
+        self.window._prefetch_neighbors()
+        handle = self.window.task_runner._tasks[self.window._active_prefetch_task_id]
+        self.window.load_image(1)
+        self.assertTrue(handle.cancel_event.is_set())
+        self._settle()
+
+    def test_image_removed_while_preloading_is_not_kept(self):
+        self._load()
+        self.window._clear_preview_cache()
+        self.window._prefetch_neighbors()
+        self.window.remove_images_at([1])
+        self._settle()
+        self.assertNotIn(self.paths[1], self.window._preview_cache)
+
     # ── Borda ───────────────────────────────────────────────────────────
 
     def test_bar_matches_the_active_border_before_any_image(self):
