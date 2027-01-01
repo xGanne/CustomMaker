@@ -389,6 +389,16 @@ if QT_AVAILABLE:
             self._syncing_selection = False
             self.selection_count_changed.emit(0)
 
+        def refresh_selection(self):
+            """Mostra a seleção compartilhada com a galeria, sem recriar os cards."""
+            self._syncing_selection = True
+            for i in range(self.count()):
+                item = self.item(i)
+                post = item.data(Qt.UserRole)
+                item.setSelected(bool(post) and post.get("id") in self.selection_state.selected_post_ids)
+            self._syncing_selection = False
+            self.selection_count_changed.emit(len(self.selection_state.selected_post_ids))
+
         def select_all_on_page(self):
             """A3: select every selectable item on the current page."""
             self._syncing_selection = True

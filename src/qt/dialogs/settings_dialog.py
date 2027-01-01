@@ -1,6 +1,7 @@
 """Dialog de configurações do CustomMaker."""
 from src.config.settings import DEFAULT_THEME_VARIANT, THEME_LABELS
 from src.qt.compat import QT_AVAILABLE, qt_unavailable_error
+from src.qt.task_runner import QtTaskRunner
 from src.qt.theme import tokens
 
 if QT_AVAILABLE:
@@ -29,6 +30,7 @@ if QT_AVAILABLE:
             self.app_config = app_config
             self.theme_changed = False
             self.imgchest_token_changed = False
+            self._task_runner = QtTaskRunner(self)
             self.setWindowTitle("Configurações")
             self.resize(540, 480)
             self.setModal(True)
@@ -238,27 +240,39 @@ if QT_AVAILABLE:
 
         def _test_danbooru_account(self):
             from src.core.danbooru import DanbooruClient
-            from src.qt.compat import QApplication, Qt
             login = self._danbooru_login.text().strip()
             api_key = self._danbooru_api_key.text().strip()
             auth = (login, api_key) if login and api_key else None
             client = DanbooruClient(config=self.app_config)
-            QApplication.setOverrideCursor(Qt.WaitCursor)
-            try:
-                profile = client.fetch_profile(auth=auth)
+
+            def task_fn(_cancel_event, _on_progress):
+                try:
+                    profile = client.fetch_profile(auth=auth)
+                except Exception as exc:
+                    return str(exc)
+                finally:
+                    client.close()
+                limit = f"limite de {profile['tag_query_limit']} tags por busca."
                 if auth is None:
-                    text = f"Sem conta: limite de {profile['tag_query_limit']} tags por busca."
-                else:
-                    text = (
-                        f"Conectado como {profile['name']} ({profile['level']}): "
-                        f"limite de {profile['tag_query_limit']} tags por busca."
-                    )
-            except Exception as exc:
-                text = str(exc)
-            finally:
-                QApplication.restoreOverrideCursor()
+                    return f"Sem conta: {limit}"
+                return f"Conectado como {profile['name']} ({profile['level']}): {limit}"
+
+            def on_done(text):
+                self._account_status.setText(text)
+                self._test_account_button.setEnabled(True)
+
+            handle = self._task_runner.submit("qt_test_danbooru", task_fn)
+            if handle is None:
                 client.close()
-            self._account_status.setText(text)
+                return
+            self._test_account_button.setEnabled(False)
+            self._account_status.setText("Testando a conexão...")
+            handle.done.connect(on_done)
+
+        def done(self, result):
+            # fechou no meio do teste de conexão: a resposta é descartada
+            self._task_runner.cancel_all()
+            super().done(result)
 
         # ── Aba Performance ───────────────────────────────────────────────
 

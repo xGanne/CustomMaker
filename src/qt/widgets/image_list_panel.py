@@ -126,22 +126,28 @@ if QT_AVAILABLE:
             self._executor = concurrent.futures.ThreadPoolExecutor(
                 max_workers=2, thread_name_prefix="list_thumb"
             )
-            self._generation = 0
+            self._items = {}    # path -> item da lista
+            self._thumbs = {}   # path -> (versão do arquivo, ícone): só das imagens da lista
+            self._pending = {}  # path -> (versão do arquivo, future)
             # as threads de miniatura emitem numa ponte que sobrevive ao painel
             self._thumbnail_signal = WorkerSignal()
             self._thumbnail_signal.ready.connect(self._on_thumbnail_ready)
 
         def set_paths(self, paths, edited_set=None, adjusted_set=None):
-            self._generation += 1
-            generation = self._generation
             self._paths = list(paths)
+            self._forget_thumbs_except(set(self._paths))
+            self._items = {}
             self.list_widget.clear()
             placeholder = self._placeholder_icon()
             for path in paths:
-                item = QListWidgetItem(placeholder, os.path.basename(path))
+                stamp = self._file_stamp(path)
+                ready_stamp, icon = self._thumbs.get(path, (None, None))
+                item = QListWidgetItem(icon or placeholder, os.path.basename(path))
                 item.setData(Qt.UserRole, path)
                 self.list_widget.addItem(item)
-                self._load_thumb_async(item, path, generation)
+                self._items[path] = item
+                if icon is None or ready_stamp != stamp:
+                    self._load_thumb_async(path, stamp)
             self.title.setText(f"Lista de Imagens ({len(paths)})")
             if edited_set is not None or adjusted_set is not None:
                 self._edited_set = set(edited_set or ())
@@ -204,8 +210,28 @@ if QT_AVAILABLE:
             pixmap.fill(Qt.darkGray)
             return QIcon(pixmap)
 
-        def _load_thumb_async(self, item, path, generation):
+        @staticmethod
+        def _file_stamp(path):
+            """Muda quando o arquivo é trocado por outro com o mesmo nome."""
+            try:
+                info = os.stat(path)
+            except OSError:
+                return None
+            return info.st_mtime_ns, info.st_size
+
+        def _forget_thumbs_except(self, paths):
+            for path in [p for p in self._thumbs if p not in paths]:
+                del self._thumbs[path]
+            for path in [p for p in self._pending if p not in paths]:
+                # sai da fila: as imagens da lista nova não esperam pelas antigas
+                self._pending.pop(path)[1].cancel()
+
+        def _load_thumb_async(self, path, stamp):
+            pending = self._pending.get(path)
+            if pending is not None and pending[0] == stamp:
+                return  # já está a caminho
             future = self._executor.submit(self._generate_thumb, path)
+            self._pending[path] = (stamp, future)
             signal = self._thumbnail_signal
 
             def on_done(f):
@@ -215,20 +241,25 @@ if QT_AVAILABLE:
                     thumb = f.result()
                 except Exception:
                     return
-                signal.ready.emit((generation, item, thumb))
+                signal.ready.emit((path, stamp, thumb))
 
             future.add_done_callback(on_done)
 
         def _on_thumbnail_ready(self, payload):
             self._apply_thumbnail(*payload)
 
-        def _apply_thumbnail(self, generation, item, thumb):
+        def _apply_thumbnail(self, path, stamp, thumb):
+            pending = self._pending.get(path)
+            if pending is None or pending[0] != stamp:
+                return  # saiu da lista, ou o arquivo mudou enquanto carregava
+            del self._pending[path]
             if thumb is None:
-                return
-            if generation != self._generation:
-                return
-            from src.qt.pixmap_utils import pil_to_qpixmap
-            item.setIcon(QIcon(pil_to_qpixmap(thumb)))
+                icon = self._placeholder_icon()  # ilegível: não tenta de novo até o arquivo mudar
+            else:
+                from src.qt.pixmap_utils import pil_to_qpixmap
+                icon = QIcon(pil_to_qpixmap(thumb))
+            self._thumbs[path] = (stamp, icon)
+            self._items[path].setIcon(icon)
 
         @staticmethod
         def _generate_thumb(path):
@@ -246,10 +277,9 @@ if QT_AVAILABLE:
         # ── C1: drag-to-reorder ────────────────────────────────────────────
 
         def _on_rows_moved(self, _parent, start, _end, _dest, dest_row):
-            new_paths = []
-            for i in range(self.list_widget.count()):
-                item = self.list_widget.item(i)
-                new_paths.append(item.data(Qt.UserRole))
+            items = [self.list_widget.item(i) for i in range(self.list_widget.count())]
+            new_paths = [item.data(Qt.UserRole) for item in items]
+            self._items = dict(zip(new_paths, items))
             self._paths = new_paths
             self.title.setText(f"Lista de Imagens ({len(new_paths)})")
             self.order_changed.emit(new_paths)

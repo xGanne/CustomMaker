@@ -315,6 +315,7 @@ class ImageLoaderMixin:
                         self.image_canvas.set_image_state(pos, size)
             if changed and hasattr(self, "refresh_list_indicators"):
                 self.refresh_list_indicators()
+            self._prefetch_neighbors()  # as vizinhas podem ter ganhado o enquadramento agora
 
         handle = self.task_runner.submit(task_id, task_fn)
         if handle is not None:
@@ -322,6 +323,7 @@ class ImageLoaderMixin:
 
     def _reset_workspace(self):
         """Esvazia a lista e libera tudo que estava em memória para ela."""
+        self._cancel_prefetch()
         self.editor_state.reset_images()
         self.stop_preview_animation()
         for image in self.edited_images.values():
@@ -507,6 +509,7 @@ class ImageLoaderMixin:
         self.on_border_pos_changed(self.image_canvas.border_pos)
         self.editor_tab.refresh_from_state()
         display_image = self._display_image_for(path)
+        had_state = path in self.editor_state.image_states
         # M4: sem nada em cache o canvas fica vazio até o disco responder —
         # indicar o carregamento em vez de exibir a orientação de canvas vazio
         self.image_canvas.set_loading(display_image is None)
@@ -525,6 +528,15 @@ class ImageLoaderMixin:
 
         if self._active_image_load_task_id and self.task_runner.is_running(self._active_image_load_task_id):
             self.task_runner.cancel(self._active_image_load_task_id)
+        self._cancel_prefetch()
+
+        if display_image is not None and had_state:
+            # prévia e enquadramento já na tela: não há o que buscar no disco
+            self._active_image_load_task_id = None
+            self._update_preview_animation()
+            self.show_status(f"Imagem carregada: {os.path.basename(path)}")
+            self._prefetch_neighbors()
+            return
 
         self._image_load_seq += 1
         task_id = f"qt_image_load_{self._image_load_seq}"
@@ -593,6 +605,7 @@ class ImageLoaderMixin:
                         pass
             self._update_preview_animation()
             self.show_status(f"Imagem carregada: {os.path.basename(path)}")
+            self._prefetch_neighbors()
 
         def on_error(exc):
             # carregamento em segundo plano: a janela pode já ter fechado, e um
@@ -614,6 +627,63 @@ class ImageLoaderMixin:
         handle.done.connect(on_done)
         handle.error.connect(on_error)
         self.show_status(f"Carregando: {os.path.basename(path)}")
+
+    # ── Próxima e anterior prontas antes do clique ────────────────────────
+
+    _active_prefetch_task_id = None
+    _prefetch_seq = 0
+
+    def _cancel_prefetch(self):
+        if self._active_prefetch_task_id:
+            self.task_runner.cancel(self._active_prefetch_task_id)
+            self._active_prefetch_task_id = None
+
+    def _prefetch_neighbors(self):
+        """Carrega em segundo plano as prévias da próxima imagem e da anterior."""
+        index = self.editor_state.current_image_index
+        if index is None or self._active_image_load_task_id or not self._window_alive():
+            return  # com a atual ainda carregando, quem chama é o fim dela
+        self._cancel_prefetch()
+        max_dim = self._preview_max_dimension()
+        if self._preview_cache_limit_bytes < 3 * max_dim * max_dim * 4:
+            return  # não cabem as três: a pré-carga empurraria a atual para fora
+        paths = self.editor_state.image_list
+        # sem enquadramento ainda, a imagem passa pelo carregamento normal, que o calcula
+        pending = [
+            paths[i] for i in (index + 1, index - 1)
+            if 0 <= i < len(paths) and paths[i] not in self._preview_cache
+            and paths[i] not in self.edited_images and paths[i] in self.editor_state.image_states
+        ]
+        if not pending:
+            return
+        self._prefetch_seq += 1
+        task_id = f"qt_prefetch_{self._prefetch_seq}"
+
+        def task_fn(cancel_event, _on_progress):
+            previews = {}
+            for path in pending:
+                if cancel_event.is_set():
+                    break
+                try:
+                    previews[path] = self._decode_preview(path, max_dim)
+                except Exception as exc:  # o erro aparece quando a pessoa abrir a imagem
+                    logger.debug("Pré-carga falhou para %s: %s", path, exc)
+            if cancel_event.is_set():  # on_done não vai rodar
+                self._dispose_images(previews.values())
+            return previews
+
+        def on_done(previews):
+            if task_id == self._active_prefetch_task_id:
+                self._active_prefetch_task_id = None
+                for path, preview in previews.items():
+                    if path in self.editor_state.image_list and path not in self.edited_images:
+                        self._remember_preview_cache(path, preview)
+            self._dispose_images(previews.values())
+
+        handle = self.task_runner.submit(task_id, task_fn)
+        if handle is not None:
+            self._active_prefetch_task_id = task_id
+            handle.done.connect(on_done)
 
     # ── Pilhas de undo/redo ───────────────────────────────────────────────
 

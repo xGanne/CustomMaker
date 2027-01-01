@@ -3,6 +3,8 @@ import json
 import os
 import shutil
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -140,6 +142,78 @@ class TestSettingsSavesAccountToEnv(unittest.TestCase):
         self.assertEqual(env["DANBOORU_API_KEY"], "segredo123")
         self.assertNotIn("segredo123", saved_config)
         self.assertNotIn("segredo123", json.dumps(config.config_data))
+
+
+@unittest.skipUnless(compat.QT_AVAILABLE, "PySide6 not installed")
+class TestConnectionTestInBackground(unittest.TestCase):
+    """"Testar conexão" não prende a janela enquanto o site responde."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = compat.QApplication.instance() or compat.QApplication([])
+
+    def setUp(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.gate = threading.Event()
+        self.addCleanup(self.gate.set)
+        self.auths, self.error = [], None
+
+        def fetch_profile(_client, auth=None):
+            self.auths.append(auth)
+            self.gate.wait(5)
+            if self.error:
+                raise self.error
+            return {"name": "miku_fan", "level": "Gold", "tag_query_limit": 6}
+
+        for patcher in (
+            patch("src.core.env_file.ENV_FILE", os.path.join(tmp, ".env")),
+            patch("src.core.app_config.CONFIG_FILE", os.path.join(tmp, "config.json")),
+            patch("src.core.danbooru.DanbooruClient.fetch_profile", fetch_profile),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        from src.core.app_config import AppConfig
+        from src.qt.dialogs.settings_dialog import SettingsDialog
+        self.dialog = SettingsDialog(AppConfig())
+        self.addCleanup(self.dialog.deleteLater)
+        self.dialog._danbooru_login.setText("miku_fan")
+        self.dialog._danbooru_api_key.setText("segredo123")
+
+    def _wait(self, condition):
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            self.app.processEvents()
+            if condition():
+                return True
+            time.sleep(0.005)
+        return False
+
+    def test_window_stays_free_and_shows_the_answer(self):
+        started = time.monotonic()
+        self.dialog._test_account_button.click()
+        self.assertLess(time.monotonic() - started, 2)  # o site só responde quando o teste libera
+        self.assertFalse(self.dialog._test_account_button.isEnabled())
+        self.gate.set()
+        self.assertTrue(self._wait(self.dialog._test_account_button.isEnabled))
+        self.assertIn("Conectado como miku_fan (Gold)", self.dialog._account_status.text())
+        self.assertEqual(self.auths, [("miku_fan", "segredo123")])
+
+    def test_error_is_shown_and_allows_trying_again(self):
+        self.error = RuntimeError("Danbooru: falha de conexão.")
+        self.gate.set()
+        self.dialog._test_account_button.click()
+        self.assertTrue(self._wait(self.dialog._test_account_button.isEnabled))
+        self.assertIn("falha de conexão", self.dialog._account_status.text())
+
+    def test_closing_during_the_test_discards_the_answer(self):
+        self.dialog._test_account_button.click()
+        self.assertTrue(self._wait(lambda: self.auths))
+        self.dialog.reject()
+        before = self.dialog._account_status.text()
+        self.gate.set()
+        self.assertTrue(self._wait(lambda: not self.dialog._task_runner._tasks))
+        self.assertEqual(self.dialog._account_status.text(), before)
 
 
 if __name__ == "__main__":
