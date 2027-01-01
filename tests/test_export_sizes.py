@@ -74,8 +74,8 @@ class TestUploadSizeWarning(unittest.TestCase):
 
         self.window.uploader = FakeUploader()
         self.window.batch_controller.uploader = self.window.uploader
-        self.window._show_links_dialog = lambda title, links: None
-        self.window._show_result_summary = lambda *a, **k: None
+        self.results = []
+        self.window.show_upload_result = lambda title, links, summary, **k: self.results.append((title, links, summary, k))
 
     def _upload(self, choice):
         asked = []
@@ -88,6 +88,7 @@ class TestUploadSizeWarning(unittest.TestCase):
                 patch.object(self.window, "_ask_oversized_upload", side_effect=ask), \
                 patch.object(self.window, "open_review") as review:
             self.window.upload_to_imgchest()
+            self.suggested = compat.QInputDialog.getText.call_args.kwargs["text"]
             # _tasks inclui as tarefas já submetidas que ainda vão começar
             # (a medição termina e só então o upload é submetido)
             self.assertTrue(_wait(self.app, lambda: not self.window.task_runner._tasks))
@@ -104,6 +105,12 @@ class TestUploadSizeWarning(unittest.TestCase):
         asked, _review = self._upload("send")
         self.assertEqual(len(asked), 1)
         self.assertEqual(self.uploads, [["u0_custom.png", "u1_custom.png"]])
+        self.assertEqual(self.suggested, self.window.suggested_album_title())
+        # o envio termina em uma janela só
+        self.assertEqual(len(self.results), 1)
+        title, links, summary, _extra = self.results[0]
+        self.assertEqual((title, len(links)), ("Album", 2))
+        self.assertIn("2 customs enviadas", summary)
 
     def test_review_opens_the_grid_with_sizes(self):
         self.window.app_config.set("export_size_warn_mb", 0.0001)

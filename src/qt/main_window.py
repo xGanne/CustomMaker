@@ -34,7 +34,7 @@ from src.qt.theme import tokens
 from src.qt.dialogs.progress_dialog import ProgressDialog
 from src.qt.mixins.adjustments_mixin import AdjustmentsMixin
 from src.qt.mixins.animation_mixin import AnimationMixin
-from src.qt.mixins.export_mixin import ExportMixin
+from src.qt.mixins.export_mixin import PASTE_FOLDER_NAME, ExportMixin
 from src.qt.mixins.image_loader_mixin import ImageLoaderMixin
 from src.qt.mixins.session_mixin import SessionMixin
 from src.qt.tabs.ai_tab import AiTab
@@ -1343,7 +1343,7 @@ if QT_AVAILABLE:
             if not isinstance(clipboard_content, Image.Image):
                 self.show_warning("Colar imagem", "Nenhuma imagem encontrada na área de transferência.")
                 return
-            temp_dir = os.path.join(tempfile.gettempdir(), "CustomMakerPaste")
+            temp_dir = os.path.join(tempfile.gettempdir(), PASTE_FOLDER_NAME)
             os.makedirs(temp_dir, exist_ok=True)
             # F11: nome único por sessão/colagem — nunca sobrescreve um arquivo
             # que ainda esteja na lista de outra colagem

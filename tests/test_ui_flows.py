@@ -368,7 +368,7 @@ class TestMissingTokenDialog(unittest.TestCase):
 
     def test_warning_opens_the_token_field_and_goes_on_with_the_upload(self):
         seen = self._fill_settings("  token_colado ")
-        self._click("Abrir Configurações")
+        self._click("Configurar")
         with patch("src.qt.compat.QInputDialog.getText", return_value=("", False)) as ask_title:
             self.window.upload_to_imgchest()
         self.assertEqual(seen["tab"], "Exportação")
@@ -378,7 +378,7 @@ class TestMissingTokenDialog(unittest.TestCase):
 
     def test_upload_stops_when_settings_are_cancelled(self):
         self._fill_settings("token_colado", save=False)
-        self._click("Abrir Configurações")
+        self._click("Configurar")
         with patch("src.qt.compat.QInputDialog.getText") as ask_title:
             self.window.upload_to_imgchest()
         ask_title.assert_not_called()

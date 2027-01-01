@@ -41,11 +41,27 @@ class TestMudaeCommands(unittest.TestCase):
         self.assertEqual(ExportMixin.mudae_commands("Miku", []), [])
 
 
+class TestSuggestTitle(unittest.TestCase):
+    """Mesma regra do app do celular (web/src/core/mudae.ts)."""
+
+    def test_first_tag_becomes_a_name(self):
+        from src.core.mudae import suggest_title
+        for query, expected in {
+            "hatsune_miku": "Hatsune Miku",
+            "nihilux_(honkai:_star_rail)": "Nihilux",
+            "rem_(re:zero) solo 1girl": "Rem",
+            "  ": "",
+            "": "",
+            "élise_01": "Élise 01",
+        }.items():
+            self.assertEqual(suggest_title(query), expected, query)
+
+
 compat = importlib.import_module("src.qt.compat")
 
 
 @unittest.skipUnless(compat.QT_AVAILABLE, "PySide6 not installed")
-class TestLinksDialog(unittest.TestCase):
+class TestUploadResult(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = compat.QApplication.instance() or compat.QApplication([])
@@ -68,17 +84,51 @@ class TestLinksDialog(unittest.TestCase):
     def test_one_copy_button_per_part(self):
         links = _links(100)
         expected = ExportMixin.mudae_commands("Miku", links)
-        dialog = self.window._show_links_dialog("Miku", links)
+        dialog = self.window.show_upload_result("Miku", links, "100 enviadas")
         self.addCleanup(dialog.close)
         self.assertEqual(len(dialog.copy_buttons), len(expected))
         dialog.copy_buttons[-1].click()
         self.assertEqual(compat.QGuiApplication.clipboard().text(), expected[-1])
         self.assertIn(f"{len(expected)}/{len(expected)}", dialog.copy_buttons[-1].text())
+        self.assertIn(f"Parte {len(expected)} de {len(expected)} copiada", dialog.copied_label.text())
 
     def test_single_part_keeps_simple_button(self):
-        dialog = self.window._show_links_dialog("Miku", _links(3))
+        dialog = self.window.show_upload_result("Miku", _links(3), "3 enviadas")
         self.addCleanup(dialog.close)
         self.assertEqual([b.text() for b in dialog.copy_buttons], ["Copiar comando"])
+
+    def test_first_part_is_already_copied(self):
+        links = _links(100)
+        dialog = self.window.show_upload_result("Miku", links, "100 enviadas")
+        self.addCleanup(dialog.close)
+        expected = ExportMixin.mudae_commands("Miku", links)
+        self.assertEqual(compat.QGuiApplication.clipboard().text(), expected[0])
+        self.assertIn(f"Parte 1 de {len(expected)} copiada", dialog.copied_label.text())
+
+    def test_every_error_is_listed_in_the_same_window(self):
+        errors = [f"falha {i}" for i in range(60)]
+        dialog = self.window.show_upload_result("Miku", _links(1), "1 de 61 enviada", errors=errors)
+        self.addCleanup(dialog.close)
+        self.assertEqual(dialog.errors_text.toPlainText().splitlines(), errors)
+
+    def test_without_links_the_clipboard_is_untouched(self):
+        compat.QGuiApplication.clipboard().setText("meu texto")
+        dialog = self.window.show_upload_result("Miku", [], "Nenhuma custom enviada.", errors=["sem internet"])
+        self.addCleanup(dialog.close)
+        self.assertEqual(compat.QGuiApplication.clipboard().text(), "meu texto")
+        self.assertEqual(dialog.copy_buttons, [])
+
+    def test_title_comes_from_the_last_search_then_the_folder(self):
+        window = self.window
+        self.assertEqual(window.suggested_album_title(), "CustomMaker")
+        window.editor_state.image_list = [os.path.join("fotos", "Rem e Ram", "a.png")]
+        self.assertEqual(window.suggested_album_title(), "Rem e Ram")
+        window.editor_state.image_list = [os.path.join("fotos", "hatsune_miku", "a.png")]
+        self.assertEqual(window.suggested_album_title(), "Hatsune Miku")
+        window.editor_state.image_list = [os.path.join("tmp", "CustomMakerPaste", "a.png")]
+        self.assertEqual(window.suggested_album_title(), "CustomMaker")
+        window.online_tab._active_query_label = "nihilux_(honkai:_star_rail)"
+        self.assertEqual(window.suggested_album_title(), "Nihilux")
 
 
 if __name__ == "__main__":

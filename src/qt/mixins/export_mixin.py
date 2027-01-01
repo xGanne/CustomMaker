@@ -16,6 +16,10 @@ from src.core import mudae as _mudae
 from src.core.mudae import DISCORD_MESSAGE_LIMIT  # noqa: F401 (reexportado)
 
 
+# Pasta temporária das imagens coladas (Ctrl+V)
+PASTE_FOLDER_NAME = "CustomMakerPaste"
+
+
 class ExportMixin:
 
     # ── Helpers de formatação ──────────────────────────────────────────────
@@ -37,18 +41,10 @@ class ExportMixin:
         suffix = "..." if len(skipped) > 5 else ""
         return f"Puladas (sem enquadramento possível): {len(skipped)} — {names}{suffix}"
 
-    def _show_result_summary(self, title, lines, details=None, warning=False):
-        from src.qt.compat import QMessageBox
+    def _show_result_summary(self, title, lines, warning=False):
         message = "\n".join(line for line in lines if line)
         if warning:
             self.show_warning(title, message)
-        elif details:
-            box = QMessageBox(self)
-            box.setIcon(QMessageBox.Information)
-            box.setWindowTitle(title)
-            box.setText(message)
-            box.setDetailedText("\n".join(details))
-            box.exec()
         else:
             self.show_info(title, message)
 
@@ -191,7 +187,9 @@ class ExportMixin:
         if not self.ensure_imgchest_token():
             return
         from src.qt.compat import QInputDialog
-        album_title, ok = QInputDialog.getText(self, "Upload ImgChest", "Título do álbum:")
+        album_title, ok = QInputDialog.getText(
+            self, "Upload ImgChest", "Título do álbum / custom:", text=self.suggested_album_title()
+        )
         if not ok:
             return
         album_title = album_title.strip() or "CustomMaker"
@@ -222,7 +220,7 @@ class ExportMixin:
             ]
             choice = self._ask_oversized_upload(over, limit) if over else "send"
             if choice == "send":
-                self._start_upload(batch, prepared, album_title)
+                self._start_upload(batch, prepared, album_title, len(paths))
                 return
             batch.discard_prepared(prepared)
             if choice == "review":
@@ -255,7 +253,7 @@ class ExportMixin:
         clicked = box.clickedButton()
         return "send" if clicked is send else "review" if clicked is review else "cancel"
 
-    def _start_upload(self, batch, prepared, album_title):
+    def _start_upload(self, batch, prepared, album_title, total):
         def task_fn(cancel_event, on_progress):
             return batch.upload_prepared(
                 prepared,
@@ -267,30 +265,17 @@ class ExportMixin:
         def on_done(result):
             self._mark_work_exported(result)
             links = result.get("links") or []
-            errors = result.get("errors") or []
-            lines = [
-                "Upload finalizado.",
-                self._format_count("Processadas", result.get("processed")),
-                self._format_count("Arquivos enviados", result.get("uploaded")),
-                self._format_count("Links retornados", len(links)),
-                self._format_count("Erros", len(errors)),
-                self._format_skipped(result),
-            ]
-            if errors:
-                self._show_result_summary("Upload", lines, details=errors[:20], warning=not links)
-            if links:
-                self._show_links_dialog(album_title, links)
-                if not errors:
-                    self._show_result_summary("Upload", lines)
-            elif not errors:
-                self.show_warning("Upload", "Nenhum link retornado.")
+            lines = [self.upload_summary(len(links), total), self._format_skipped(result)]
+            self.show_upload_result(
+                album_title, links, "\n".join(line for line in lines if line), errors=result.get("errors") or [],
+            )
 
         self.run_task(
             "qt_upload_imgchest",
             "Enviando para ImgChest",
             task_fn,
             on_done=on_done,
-            maximum=max(1, len(self.editor_state.image_list)),
+            maximum=max(1, total),
         )
 
     def ensure_imgchest_token(self):
@@ -305,7 +290,7 @@ class ExportMixin:
         box.setWindowTitle("Upload")
         box.setText("Falta o token do ImgChest.")
         box.setInformativeText("Cole o seu token em Configurações › Exportação. O envio continua em seguida.")
-        open_button = box.addButton("Abrir Configurações", QMessageBox.AcceptRole)
+        open_button = box.addButton("Configurar", QMessageBox.AcceptRole)
         box.addButton(QMessageBox.Close)
         box.exec()
         if box.clickedButton() is not open_button:
@@ -317,41 +302,86 @@ class ExportMixin:
     mudae_command = staticmethod(_mudae.mudae_command)
     mudae_commands = staticmethod(_mudae.mudae_commands)
 
-    def _show_links_dialog(self, title, links):
+    def suggested_album_title(self):
+        """Título já preenchido ao enviar: a última busca do Danbooru, senão a pasta das imagens."""
+        name = _mudae.suggest_title(self.online_tab._active_query_label)
+        if not name and self.editor_state.image_list:
+            folder = os.path.basename(os.path.dirname(self.editor_state.image_list[0]))
+            if folder != PASTE_FOLDER_NAME:  # imagem colada: a pasta é do app, não diz nada
+                name = folder if " " in folder else _mudae.suggest_title(folder)
+        return name or "CustomMaker"
+
+    @staticmethod
+    def upload_summary(sent, total):
+        if not sent:
+            return "Nenhuma custom foi enviada."
+        if sent < total:
+            return f"{sent} de {total} customs enviadas ao ImgChest."
+        return "1 custom enviada ao ImgChest." if sent == 1 else f"{sent} customs enviadas ao ImgChest."
+
+    def show_upload_result(self, title, links, summary, errors=(), review_paths=None):
+        """Janela única do fim do envio: resumo, comando (a primeira parte já vai
+        copiada) e erros. `review_paths` mostra o botão que abre a revisão delas."""
         from src.qt.compat import (
-            QGuiApplication, QHBoxLayout, QLabel, QPushButton, QPlainTextEdit, QVBoxLayout, QWidget, Qt,
+            QDialog, QGridLayout, QGuiApplication, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout,
         )
         commands = self.mudae_commands(title, links)
-        dialog = QWidget(self, Qt.Dialog)
-        dialog.setWindowTitle("Links de Upload")
-        dialog.resize(560, 440)
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Envio ao ImgChest")
+        dialog.resize(560, 440 if commands else 280)
         layout = QVBoxLayout(dialog)
-        if len(commands) > 1:
-            hint = QLabel(
-                f"{len(links)} imagens: o comando foi dividido em {len(commands)} mensagens "
-                f"(limite de {DISCORD_MESSAGE_LIMIT} caracteres do Discord). Envie uma de cada vez."
-            )
-            hint.setWordWrap(True)
-            layout.addWidget(hint)
-        text = QPlainTextEdit(dialog)
-        text.setReadOnly(True)
-        text.setPlainText("\n\n".join(commands))
-        layout.addWidget(text)
 
-        buttons = QHBoxLayout()
+        summary_label = QLabel(summary)
+        summary_label.setWordWrap(True)
+        layout.addWidget(summary_label)
+
         dialog.copy_buttons = []
-        for index, command in enumerate(commands, start=1):
-            label = "Copiar comando" if len(commands) == 1 else f"Copiar parte {index}/{len(commands)}"
-            button = QPushButton(label, dialog)
+        if commands:
+            dialog.copied_label = QLabel()
+            dialog.copied_label.setWordWrap(True)
+            layout.addWidget(dialog.copied_label)
+            text = QPlainTextEdit("\n\n".join(commands))
+            text.setReadOnly(True)
+            layout.addWidget(text, 3)
 
-            def copy_part(_checked=False, command=command, index=index):
-                QGuiApplication.clipboard().setText(command)
-                suffix = "" if len(commands) == 1 else f" (parte {index} de {len(commands)})"
-                self.show_status(f"Comando copiado para a área de transferência{suffix}.")
+            def copy_part(index):
+                QGuiApplication.clipboard().setText(commands[index])
+                if len(commands) == 1:
+                    message = "Comando copiado. É só colar no Discord."
+                else:
+                    message = (
+                        f"Parte {index + 1} de {len(commands)} copiada. O comando não cabe em uma mensagem "
+                        "do Discord: cole uma parte de cada vez."
+                    )
+                dialog.copied_label.setText(message)
 
-            button.clicked.connect(copy_part)
-            buttons.addWidget(button)
-            dialog.copy_buttons.append(button)
-        layout.addLayout(buttons)
+            grid = QGridLayout()
+            for index in range(len(commands)):
+                label = "Copiar comando" if len(commands) == 1 else f"Copiar parte {index + 1}/{len(commands)}"
+                button = QPushButton(label)
+                button.clicked.connect(lambda _checked=False, index=index: copy_part(index))
+                grid.addWidget(button, index // 4, index % 4)
+                dialog.copy_buttons.append(button)
+            layout.addLayout(grid)
+            copy_part(0)
+
+        if errors:
+            layout.addWidget(QLabel(f"Erros ({len(errors)}):"))
+            dialog.errors_text = QPlainTextEdit("\n".join(str(error) for error in errors))
+            dialog.errors_text.setReadOnly(True)
+            layout.addWidget(dialog.errors_text, 1)
+
+        footer = QHBoxLayout()
+        footer.addStretch(1)
+        if review_paths:
+            review = QPushButton("Revisar customs")
+            review.setProperty("class", "secondary")
+            review.clicked.connect(lambda: self.open_review(review_paths))
+            footer.addWidget(review)
+        close = QPushButton("Fechar")
+        close.setProperty("class", "secondary")
+        close.clicked.connect(dialog.close)
+        footer.addWidget(close)
+        layout.addLayout(footer)
         dialog.show()
         return dialog
