@@ -343,6 +343,13 @@ label.button:has(:focus-visible) {
   border-color: var(--accent);
 }
 
+.card {
+  /* segurar o dedo abre a tela cheia, sem selecionar nem arrastar a miniatura */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .card img {
   width: 100%;
   height: 100%;
@@ -656,6 +663,66 @@ label.button:has(:focus-visible) {
 
 a.button {
   text-decoration: none;
+}
+
+dialog.viewer {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  background: #0b0b12;
+  color: var(--text);
+  padding: calc(8px + var(--safe-top)) calc(12px + var(--safe-right)) calc(12px + var(--safe-bottom))
+    calc(12px + var(--safe-left));
+}
+
+dialog.viewer[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.viewer header,
+.viewer footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.viewer footer .primary {
+  flex: 1;
+}
+
+.viewer-picture {
+  flex: 1;
+  min-height: 0;
+  touch-action: none; /* arrastar para o lado passa de imagem */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.viewer-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  -webkit-user-drag: none;
+}
+
+.viewer-info,
+.viewer-status {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.viewer-status {
+  min-height: 1.3em;
+  margin: 0;
+  text-align: center;
 }
 
 dialog.panel {

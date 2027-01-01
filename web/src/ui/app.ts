@@ -32,6 +32,7 @@ import { createEditor } from "./editor";
 import { appVersion, copyText, handleBackButton, saveToGallery, shareNative, type PngFile } from "./native";
 import { createNotice } from "./notice";
 import { createScrollMemory } from "./scroll";
+import { onTapAndHold, openViewer, type ViewerOptions } from "./viewer";
 
 // preferências do aparelho (tela Configurações)
 const settings = {
@@ -302,6 +303,13 @@ function frameSelection(): void {
   navigate("enquadrar");
 }
 
+/** Tela cheia; a dica some depois do primeiro uso. */
+function viewPost(post: Post, posts: Post[], selection?: ViewerOptions["selection"]): void {
+  store.set("viewerUsed", true);
+  document.getElementById("dica-tela-cheia")?.remove();
+  openViewer({ posts, index: posts.indexOf(post), selection });
+}
+
 /** Todas as escolhidas, de qualquer busca ou página: tocar numa libera mover e remover. */
 function pickedView(): HTMLElement {
   let picked: number | null = null;
@@ -311,11 +319,11 @@ function pickedView(): HTMLElement {
     if (!card) {
       card = h("button.card.pick", {
         type: "button", dataset: { id: String(post.id) },
-        onclick: () => {
-          picked = picked === post.id ? null : post.id;
-          showSelection();
-        },
-      }, h("img", { src: post.preview_file_url ?? "", alt: `#${post.id}`, loading: "lazy" }), h("span.order", {}));
+      }, h("img", { src: post.preview_file_url ?? "", alt: `#${post.id}`, loading: "lazy", draggable: "false" }), h("span.order", {}));
+      onTapAndHold(card, () => {
+        picked = picked === post.id ? null : post.id;
+        showSelection();
+      }, () => viewPost(post, [...state.selected.values()]));
       cards.set(post.id, card);
     }
     return card;
@@ -684,11 +692,15 @@ async function runAuto(): Promise<void> {
 
 function resultCard(post: Post, used: Set<number>): HTMLElement {
   const badge = RATING_BADGES[String(post.rating ?? "")];
-  const card = h("button.card", { type: "button", "aria-pressed": "false", onclick: () => toggle(post) },
+  const card = h("button.card", { type: "button", "aria-pressed": "false" },
     // no app Android o pedido da imagem é refeito pelo próprio app (DanbooruWebViewClient)
-    h("img", { src: post.preview_file_url ?? "", alt: `#${post.id}`, loading: "lazy" }),
+    h("img", { src: post.preview_file_url ?? "", alt: `#${post.id}`, loading: "lazy", draggable: "false" }),
     badge ? h("span.badge", { style: `background:${badge[1]}` }, badge[0]) : null,
     used.has(post.id) ? h("span.used", {}, "já usada") : null);
+  onTapAndHold(card, () => toggle(post), () => viewPost(post, state.posts, {
+    has: (shown) => state.selected.has(shown.id),
+    toggle,
+  }));
   markCard(card, state.selected.has(post.id));
   return card;
 }
@@ -740,6 +752,9 @@ function chooseView(): HTMLElement {
     state.posts.length ? null : h("p.hint", { role: "status" }, state.loading ? "Buscando..." : state.emptyReason),
     !state.posts.length && !state.loading && state.searchFailed
       ? h("button.button", { type: "button", onclick: () => void runSearch(state.page) }, "Tentar de novo")
+      : null,
+    cards.length && !store.get<boolean>("viewerUsed", false)
+      ? h("p.hint#dica-tela-cheia", {}, "Segure o dedo numa imagem para ver em tela cheia.")
       : null,
     h("div.grid", {}, ...cards),
     h("nav.pager", {},

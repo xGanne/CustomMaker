@@ -190,6 +190,94 @@ describe("escolhidas de várias buscas", () => {
   });
 });
 
+describe("imagem em tela cheia", () => {
+  const janela = () => $<HTMLDialogElement>("dialog.viewer");
+  const cartao = (i: number) => document.querySelectorAll<HTMLElement>(".card")[i];
+  const dedo = (alvo: HTMLElement, tipo: string, x = 0, y = 0) =>
+    alvo.dispatchEvent(new PointerEvent(tipo, { clientX: x, clientY: y, isPrimary: true, button: 0, bubbles: true }));
+  const soltar = (alvo: HTMLElement) => {
+    dedo(alvo, "pointerup");
+    alvo.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
+  };
+  const segurar = async (alvo: HTMLElement) => {
+    dedo(alvo, "pointerdown");
+    await pausa(500);
+  };
+  const posicao = () => janela()!.querySelector(".viewer-info")!.textContent;
+  beforeEach(() => buscar("hatsune_miku"));
+
+  it("segurar abre sem marcar; toque rápido só marca", async () => {
+    await segurar(cartao(2));
+    soltar(cartao(2));
+    expect(posicao()).toContain("3 de 40");
+    expect(achar("Enquadrar (0)")).toBeDefined();
+    janela()!.close();
+    expect(janela()).toBeNull();
+    dedo(cartao(2), "pointerdown");
+    soltar(cartao(2));
+    await pausa(500);
+    expect(janela()).toBeNull();
+    expect(achar("Enquadrar (1)")).toBeDefined();
+  });
+
+  it("rolar a página com o dedo na imagem não abre", async () => {
+    dedo(cartao(0), "pointerdown");
+    dedo(cartao(0), "pointermove", 0, 40);
+    await pausa(500);
+    dedo(cartao(1), "pointerdown");
+    dedo(cartao(1), "pointercancel");
+    await pausa(500);
+    expect(janela()).toBeNull();
+  });
+
+  it("escolher e passar de imagem sem sair da tela cheia", async () => {
+    await segurar(cartao(0));
+    expect(achar("◀")!.disabled).toBe(true);
+    await tocar("Escolher esta");
+    const foto = janela()!.querySelector<HTMLElement>(".viewer-picture")!;
+    dedo(foto, "pointerdown", 300);
+    dedo(foto, "pointerup", 100);
+    expect(posicao()).toContain("2 de 40");
+    await tocar("Escolher esta");
+    await tocar("✓ Escolhida");
+    await tocar("◀");
+    expect(achar("✓ Escolhida")).toBeDefined();
+    janela()!.close();
+    expect(achar("Enquadrar (1)")).toBeDefined();
+    expect(cartao(0).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("sem internet a miniatura continua, com o motivo", async () => {
+    await segurar(cartao(0));
+    const grande = vi.spyOn(HTMLImageElement.prototype, "src", "set");
+    await tocar("▶");
+    const imagem = grande.mock.contexts.at(-1) as unknown as HTMLImageElement;
+    grande.mockRestore();
+    imagem.dispatchEvent(new Event("error"));
+    expect(janela()!.textContent).toContain("Não foi possível carregar");
+    expect(janela()!.querySelectorAll(".viewer-picture img")).toHaveLength(1);
+  });
+
+  it("a dica some depois do primeiro uso; sair da tela fecha", async () => {
+    expect($("#dica-tela-cheia")).toBeTruthy();
+    await segurar(cartao(0));
+    expect($("#dica-tela-cheia")).toBeNull();
+    await ir("busca");
+    expect(janela()).toBeNull();
+    await ir("escolher");
+    expect($("#dica-tela-cheia")).toBeNull();
+  });
+
+  it("nas Escolhidas também abre, sem soltar a imagem escolhida", async () => {
+    marcar(0, 1);
+    await ir("escolhidas");
+    await segurar(cartao(1));
+    soltar(cartao(1));
+    expect(posicao()).toContain("2 de 2");
+    expect(cartao(1).getAttribute("aria-pressed")).toBe("false");
+  });
+});
+
 describe("cores em bolinhas", () => {
   const marcada = () => [...document.querySelectorAll(".swatch.on")].map((b) => b.getAttribute("aria-label"));
   const seletor = () => $<HTMLInputElement>("input[type=color]")!;
