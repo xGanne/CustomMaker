@@ -29,6 +29,14 @@ export function pyMod(value: number, divisor: number): number {
   return mod;
 }
 
+/** Cor do pixel como "#rrggbb" (mesma leitura do Pick Color do PC), ou null fora da imagem. */
+export function pixelHex(raster: Raster, x: number, y: number): string | null {
+  const [px, py] = [Math.floor(x), Math.floor(y)];
+  if (px < 0 || py < 0 || px >= raster.width || py >= raster.height) return null;
+  const at = (py * raster.width + px) * 4;
+  return `#${[...raster.data.subarray(at, at + 3)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
 /** "#rrggbb" ou "#rgb" -> [r, g, b]. */
 export function parseHexColor(hex: string): [number, number, number] {
   let value = hex.trim().replace(/^#/, "");

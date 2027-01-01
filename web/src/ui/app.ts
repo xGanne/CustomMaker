@@ -32,6 +32,7 @@ import { createEditor } from "./editor";
 import { appVersion, copyText, handleBackButton, saveToGallery, shareNative, type PngFile } from "./native";
 import { createNotice } from "./notice";
 import { createScrollMemory } from "./scroll";
+import { onTapAndHold, openViewer, type ViewerOptions } from "./viewer";
 
 // preferências do aparelho (tela Configurações)
 const settings = {
@@ -302,6 +303,13 @@ function frameSelection(): void {
   navigate("enquadrar");
 }
 
+/** Tela cheia; a dica some depois do primeiro uso. */
+function viewPost(post: Post, posts: Post[], selection?: ViewerOptions["selection"]): void {
+  store.set("viewerUsed", true);
+  document.getElementById("dica-tela-cheia")?.remove();
+  openViewer({ posts, index: posts.indexOf(post), selection });
+}
+
 /** Todas as escolhidas, de qualquer busca ou página: tocar numa libera mover e remover. */
 function pickedView(): HTMLElement {
   let picked: number | null = null;
@@ -311,11 +319,11 @@ function pickedView(): HTMLElement {
     if (!card) {
       card = h("button.card.pick", {
         type: "button", dataset: { id: String(post.id) },
-        onclick: () => {
-          picked = picked === post.id ? null : post.id;
-          showSelection();
-        },
-      }, h("img", { src: post.preview_file_url ?? "", alt: `#${post.id}`, loading: "lazy" }), h("span.order", {}));
+      }, h("img", { src: post.preview_file_url ?? "", alt: `#${post.id}`, loading: "lazy", draggable: "false" }), h("span.order", {}));
+      onTapAndHold(card, () => {
+        picked = picked === post.id ? null : post.id;
+        showSelection();
+      }, () => viewPost(post, [...state.selected.values()]));
       cards.set(post.id, card);
     }
     return card;
@@ -684,11 +692,15 @@ async function runAuto(): Promise<void> {
 
 function resultCard(post: Post, used: Set<number>): HTMLElement {
   const badge = RATING_BADGES[String(post.rating ?? "")];
-  const card = h("button.card", { type: "button", "aria-pressed": "false", onclick: () => toggle(post) },
+  const card = h("button.card", { type: "button", "aria-pressed": "false" },
     // no app Android o pedido da imagem é refeito pelo próprio app (DanbooruWebViewClient)
-    h("img", { src: post.preview_file_url ?? "", alt: `#${post.id}`, loading: "lazy" }),
+    h("img", { src: post.preview_file_url ?? "", alt: `#${post.id}`, loading: "lazy", draggable: "false" }),
     badge ? h("span.badge", { style: `background:${badge[1]}` }, badge[0]) : null,
     used.has(post.id) ? h("span.used", {}, "já usada") : null);
+  onTapAndHold(card, () => toggle(post), () => viewPost(post, state.posts, {
+    has: (shown) => state.selected.has(shown.id),
+    toggle,
+  }));
   markCard(card, state.selected.has(post.id));
   return card;
 }
@@ -740,6 +752,9 @@ function chooseView(): HTMLElement {
     state.posts.length ? null : h("p.hint", { role: "status" }, state.loading ? "Buscando..." : state.emptyReason),
     !state.posts.length && !state.loading && state.searchFailed
       ? h("button.button", { type: "button", onclick: () => void runSearch(state.page) }, "Tentar de novo")
+      : null,
+    cards.length && !store.get<boolean>("viewerUsed", false)
+      ? h("p.hint#dica-tela-cheia", {}, "Segure o dedo numa imagem para ver em tela cheia.")
       : null,
     h("div.grid", {}, ...cards),
     h("nav.pager", {},
@@ -922,7 +937,7 @@ const PALETTE = [...Object.entries(rules.colors).reduce(
 )];
 
 /** Faixa de cores da borda: as prontas e, no fim, a personalizada. */
-function colorSwatches(onChange: () => void): HTMLElement {
+function colorSwatches(onChange: () => void): { row: HTMLElement; pick: (color: string) => void } {
   const pick = (color: string) => {
     state.color = color;
     store.set("color", color);
@@ -950,15 +965,23 @@ function colorSwatches(onChange: () => void): HTMLElement {
   mark();
   const row = h("div.swatches", { role: "group", "aria-label": "Cor da borda" }, ...presets, custom);
   // a escolhida pode estar fora da parte visível da faixa
-  requestAnimationFrame(() => {
+  const reveal = () => {
     const on = row.querySelector<HTMLElement>(".on");
     if (on) row.scrollLeft = on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
-  });
-  return row;
+  };
+  requestAnimationFrame(reveal);
+  return {
+    row,
+    pick: (color) => {
+      pick(color);
+      reveal();
+    },
+  };
 }
 
-/** Cor e estilo da borda (enquadrar e gerar). */
-function borderControls(onChange: () => void): HTMLElement[] {
+/** Cor e estilo da borda (enquadrar e gerar). `pick` troca a cor por código (conta-gotas). */
+function borderControls(onChange: () => void): { swatches: HTMLElement; style: HTMLElement; pick: (color: string) => void } {
+  const { row, pick } = colorSwatches(onChange);
   const styleSelect = h("select", {
     onchange: () => {
       state.style = styleSelect.value as BorderStyle;
@@ -966,10 +989,7 @@ function borderControls(onChange: () => void): HTMLElement[] {
       onChange();
     },
   }, ...Object.entries(rules.styles).map(([key, label]) => h("option", { value: key, selected: key === state.style }, label)));
-  return [
-    colorSwatches(onChange),
-    h("label.field", {}, "Estilo", styleSelect),
-  ];
+  return { swatches: row, style: h("label.field", {}, "Estilo", styleSelect), pick };
 }
 
 // ── Enquadrar ───────────────────────────────────────────────────────────
@@ -1034,6 +1054,19 @@ function frameView(): HTMLElement {
       if (editor.element.isConnected) void loadSource(next).catch(() => {});
     }, () => {});
   }
+  const border = borderControls(refreshOverlay);
+  const setPicking = (on: boolean) => {
+    pickButton.textContent = on ? "Cancelar" : "Pegar cor";
+    pickButton.setAttribute("aria-pressed", String(on));
+    editor.pickColor(on ? (color) => {
+      setPicking(false);
+      border.pick(color);
+    } : null);
+  };
+  const pickButton = h("button.button", {
+    type: "button", "aria-pressed": "false", title: "Usar na borda uma cor da imagem",
+    onclick: () => setPicking(pickButton.getAttribute("aria-pressed") !== "true"),
+  }, "Pegar cor");
   const go = (delta: number) => {
     state.editIndex += delta;
     render();
@@ -1044,7 +1077,9 @@ function frameView(): HTMLElement {
       h("div.title", {}, h("strong", {}, `Enquadrar · ${state.editIndex + 1} de ${list.length}`),
         gestureHint ? h("span.hint", {}, "Arraste para mover · dois dedos para zoom · toque duplo para encaixar") : null)),
     editor.element,
-    h("div.toolbar", {}, ...borderControls(refreshOverlay),
+    h("div.toolbar", {},
+      h("div.colors", {}, border.swatches, pickButton),
+      border.style,
       h("button.button", { type: "button", onclick: () => editor.fit() }, "Encaixar"),
       undo),
     h("nav.pager", {},
@@ -1210,6 +1245,7 @@ function generateView(): HTMLElement {
     building = new Promise((resolve) => setTimeout(resolve, REBUILD_DELAY_MS))
       .then(() => (run === generation ? buildAll(grid) : undefined));
   };
+  const border = borderControls(rebuildSoon);
   const typed = [state.draft, state.upload].find((saved) => saved?.items === itemsKey());
   const titleInput = h("input", {
     type: "text", value: typed?.title ?? suggestedTitle(),
@@ -1249,7 +1285,7 @@ function generateView(): HTMLElement {
     h("header.bar", {},
       h("button.icon", { type: "button", "aria-label": "Voltar", onclick: () => history.back() }, "←"),
       h("div.title", {}, h("strong", {}, `${list.length} custom(s)`))),
-    h("div.toolbar", {}, ...borderControls(rebuildSoon)),
+    h("div.toolbar", {}, border.swatches, border.style),
     h("p.hint#status", {}, ""),
     // no navegador o rodapé já tem "Baixar"
     isNativeApp() ? h("button.button.wide.save", { type: "button", onclick: () => void saveAll() }, "Salvar na galeria") : null,
