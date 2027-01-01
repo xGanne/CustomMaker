@@ -307,7 +307,7 @@ class TestFaceDetectionUnavailable(unittest.TestCase):
 
 @unittest.skipUnless(QT_AVAILABLE, "PySide6 not installed")
 class TestMissingTokenDialog(unittest.TestCase):
-    """F6: o aviso de token ausente oferece abrir (e criar) o .env."""
+    """F6: o aviso de token ausente abre o campo do token nas Configurações."""
 
     @classmethod
     def setUpClass(cls):
@@ -321,6 +321,7 @@ class TestMissingTokenDialog(unittest.TestCase):
             patch("src.core.app_config.CONFIG_FILE", os.path.join(self.tmp, "config.json")),
             patch("src.core.preset_manager.PRESETS_FILE", os.path.join(self.tmp, "presets.json")),
             patch("src.core.uploader.ENV_FILE", self.env_file),
+            patch("src.core.env_file.ENV_FILE", self.env_file),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -344,13 +345,65 @@ class TestMissingTokenDialog(unittest.TestCase):
             box.reject()
         compat.QTimer.singleShot(0, respond)
 
-    def test_open_button_creates_template_and_opens_env(self):
-        self._click("Abrir .env")
-        with patch("src.utils.file_reveal.open_with_default_app", return_value=True) as opener:
+    def _fill_settings(self, token, save=True):
+        """Responde às Configurações abertas pelo aviso; devolve o que estava na tela."""
+        from src.qt.dialogs.settings_dialog import SettingsDialog
+        seen = {}
+
+        def respond(dialog):
+            seen["tab"] = dialog.tabs.tabText(dialog.tabs.currentIndex())
+            dialog._imgchest_token.setText(token)
+            if save:
+                dialog._save()
+            return save
+
+        patcher = patch.object(SettingsDialog, "exec", respond)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return seen
+
+    def _env(self):
+        from src.core.env_file import read_env_values
+        return read_env_values(self.env_file)
+
+    def test_warning_opens_the_token_field_and_goes_on_with_the_upload(self):
+        seen = self._fill_settings("  token_colado ")
+        self._click("Configurar")
+        with patch("src.qt.compat.QInputDialog.getText", return_value=("", False)) as ask_title:
             self.window.upload_to_imgchest()
-        opener.assert_called_once_with(self.env_file)
-        with open(self.env_file, encoding="utf-8") as f:
-            self.assertIn("IMG_CHEST_API_TOKEN=", f.read())
+        self.assertEqual(seen["tab"], "Exportação")
+        self.assertEqual(self._env()["IMG_CHEST_API_TOKEN"], "token_colado")
+        self.assertEqual(self.window.uploader.api_token, "token_colado")
+        ask_title.assert_called_once()
+
+    def test_upload_stops_when_settings_are_cancelled(self):
+        self._fill_settings("token_colado", save=False)
+        self._click("Configurar")
+        with patch("src.qt.compat.QInputDialog.getText") as ask_title:
+            self.window.upload_to_imgchest()
+        ask_title.assert_not_called()
+        self.assertEqual(self._env(), {})
+
+    def test_clearing_the_field_forgets_the_token(self):
+        with open(self.env_file, "w", encoding="utf-8") as f:
+            f.write("IMG_CHEST_API_TOKEN=antigo\nGEMINI_API_KEY=outra\n")
+        self.window.uploader.reload_token()
+        self._fill_settings("")
+        self.window._open_settings()
+        self.assertEqual(self._env(), {"GEMINI_API_KEY": "outra"})
+        self.assertIsNone(self.window.uploader.api_token)
+
+    def test_field_is_masked_and_ignores_the_placeholder(self):
+        from src.qt.dialogs.settings_dialog import SettingsDialog
+        with open(self.env_file, "w", encoding="utf-8") as f:
+            f.write("IMG_CHEST_API_TOKEN=seu_token_aqui\n")
+        dialog = SettingsDialog(self.window.app_config, self.window)
+        self.assertEqual(dialog._imgchest_token.text(), "")
+        self.assertEqual(dialog._imgchest_token.echoMode(), compat.QLineEdit.Password)
+        dialog._imgchest_token.setText("segredo123")
+        dialog._save()
+        self.assertEqual(self._env()["IMG_CHEST_API_TOKEN"], "segredo123")
+        self.assertNotIn("segredo123", str(self.window.app_config.config_data))
 
     def test_token_saved_in_env_is_used_without_restart(self):
         with open(self.env_file, "w", encoding="utf-8") as f:

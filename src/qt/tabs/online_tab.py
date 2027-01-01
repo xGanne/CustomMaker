@@ -820,7 +820,7 @@ if QT_AVAILABLE:
         # ── Fluxo em um clique: Danbooru → customs prontas ──────────────────
         def generate_customs(self, destination):
             """Baixa as selecionadas e já gera as customs (destination:
-            "imgchest" envia e copia o comando Mudae; "folder" salva em pasta)."""
+            "imgchest" envia e mostra o comando Mudae; "folder" salva em pasta)."""
             posts = self._selected_posts()
             if not posts:
                 self.main_window.show_warning("Gerar customs", "Selecione ao menos um resultado.")
@@ -832,14 +832,12 @@ if QT_AVAILABLE:
 
             title = out_dir = None
             if destination == "imgchest":
-                uploader = self.main_window.uploader
-                if not getattr(uploader, "api_token", None) and not uploader.reload_token():
-                    self.main_window._show_missing_token_dialog()
+                if not self.main_window.ensure_imgchest_token():
                     return
                 from src.qt.compat import QInputDialog
                 title, ok = QInputDialog.getText(
                     self, "Gerar customs", "Título do álbum / custom:",
-                    text=self._active_query_label or "CustomMaker",
+                    text=self.main_window.suggested_album_title(),
                 )
                 if not ok:
                     return
@@ -904,24 +902,10 @@ if QT_AVAILABLE:
 
             if destination == "imgchest":
                 links = export.get("links") or []
-                if links:
-                    from src.qt.compat import QGuiApplication
-                    commands = mw.mudae_commands(title, links)
-                    QGuiApplication.clipboard().setText(commands[0])
-                    mw._show_links_dialog(title, links)
-                    mw.open_review(paths, summary=f"{len(links)} custom(s) enviada(s) ao ImgChest.")
-                    copied = "comando Mudae copiado" if len(commands) == 1 else (
-                        f"parte 1 de {len(commands)} do comando Mudae copiada (as outras estão no diálogo)"
-                    )
-                    mw.show_status(
-                        f"{len(links)} custom(s) enviada(s) — {copied}.",
-                        timeout_ms=10000,
-                    )
-                if errors or not links:
-                    mw.show_warning(
-                        "Gerar customs",
-                        f"{len(links)} de {len(paths)} enviada(s).\n\n" + "\n".join(str(e) for e in errors[:10]),
-                    )
+                errors.extend(f"{name}: sem enquadramento possível" for name in export.get("skipped") or [])
+                mw.show_upload_result(
+                    title, links, mw.upload_summary(len(links), len(paths)), errors=errors, review_paths=paths,
+                )
             else:
                 processed = export.get("processed", 0)
                 failed = export.get("errors", 0) if isinstance(export.get("errors"), int) else 0

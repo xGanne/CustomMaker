@@ -34,7 +34,7 @@ from src.qt.theme import tokens
 from src.qt.dialogs.progress_dialog import ProgressDialog
 from src.qt.mixins.adjustments_mixin import AdjustmentsMixin
 from src.qt.mixins.animation_mixin import AnimationMixin
-from src.qt.mixins.export_mixin import ExportMixin
+from src.qt.mixins.export_mixin import PASTE_FOLDER_NAME, ExportMixin
 from src.qt.mixins.image_loader_mixin import ImageLoaderMixin
 from src.qt.mixins.session_mixin import SessionMixin
 from src.qt.tabs.ai_tab import AiTab
@@ -585,7 +585,7 @@ if QT_AVAILABLE:
                 ("export.imgchest", "Enviar para ImgChest", self.upload_to_imgchest, "Exportar", "", ("upload", "mudae"), idle, False),
                 ("review.open", "Revisar customs", lambda: self.open_review(), "Exportar", "", ("grade", "previa"), has_images, False),
                 ("review.sizes", "Calcular tamanhos das customs", lambda: self.open_review(measure=True), "Exportar", "", ("peso", "mb"), has_images, False),
-                ("app.settings", "Configurações", self._open_settings, "App", "", ("preferencias", "opcoes"), None, False),
+                ("app.settings", "Configurações", self._open_settings, "App", "", ("preferencias", "opcoes", "token"), None, False),
                 ("app.update", "Verificar atualizações", lambda: self.check_for_updates(manual=True), "App", "", ("versao", "nova", "baixar"), None, False),
                 ("app.logs", "Abrir pasta de logs", self.open_log_folder, "App", "", ("erro", "bug", "crash", "relatorio"), None, False),
                 ("tab.editor", "Ir para a aba Edição", lambda: self.tabs.setCurrentIndex(0), "Navegar", "", (), None, False),
@@ -1284,10 +1284,17 @@ if QT_AVAILABLE:
             self._review_dialog = dialog
             return dialog
 
-        def _open_settings(self):
+        def _open_settings(self, _checked=False, imgchest_token=False):
+            """`imgchest_token` abre já no campo do token do ImgChest."""
             from src.qt.dialogs.settings_dialog import SettingsDialog
             dialog = SettingsDialog(self.app_config, parent=self)
+            if imgchest_token:
+                dialog.show_imgchest_token()
             if dialog.exec():
+                if dialog.imgchest_token_changed:
+                    # apagar o campo também vale: reload_token sozinho manteria o antigo
+                    self.uploader.api_token = None
+                    self.uploader.reload_token()
                 # F12: refletir imediatamente o que dá para aplicar a quente
                 self.online_tab.refresh_from_config()
                 self.ai_tab.refresh_from_config()
@@ -1336,7 +1343,7 @@ if QT_AVAILABLE:
             if not isinstance(clipboard_content, Image.Image):
                 self.show_warning("Colar imagem", "Nenhuma imagem encontrada na área de transferência.")
                 return
-            temp_dir = os.path.join(tempfile.gettempdir(), "CustomMakerPaste")
+            temp_dir = os.path.join(tempfile.gettempdir(), PASTE_FOLDER_NAME)
             os.makedirs(temp_dir, exist_ok=True)
             # F11: nome único por sessão/colagem — nunca sobrescreve um arquivo
             # que ainda esteja na lista de outra colagem

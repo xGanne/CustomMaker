@@ -564,13 +564,13 @@ class TestGenerateCustoms(unittest.TestCase):
         main.added, main.infos, main.links = [], [], []
         main.add_images = lambda paths, **_kw: main.added.extend(paths)
         main.show_info = lambda _t, msg: main.infos.append(msg)
-        main.mudae_command = ExportMixin.mudae_command
-        main.mudae_commands = ExportMixin.mudae_commands
-        main._show_links_dialog = lambda title, links: main.links.append((title, links))
+        main.upload_summary = ExportMixin.upload_summary
+        main.suggested_album_title = lambda: "Sugerido"
+        main.show_upload_result = lambda title, links, summary, **kw: main.links.append((title, links, kw))
         main.choose_directory = lambda _title: os.path.join(self.tmp, "out")
         main.reviews = []
         main.open_review = lambda paths=None, summary=None: main.reviews.append((list(paths or []), summary))
-        main.uploader = SimpleNamespace(api_token="token", reload_token=lambda: "token")
+        main.ensure_imgchest_token = lambda: True
         main.batch_calls = []
 
         class FakeBatch:
@@ -617,18 +617,20 @@ class TestGenerateCustoms(unittest.TestCase):
         self.assertEqual(self.main.reviews[-1][0], expected)
         self.assertIn("2 custom(s) salva(s)", self.main.reviews[-1][1])
 
-    def test_imgchest_destination_copies_mudae_command(self):
+    def test_imgchest_destination_ends_in_one_window(self):
         from unittest.mock import patch
-        from src.qt.compat import QGuiApplication
-        self.tab._active_query_label = "miku"
-        with patch("src.qt.compat.QInputDialog.getText", return_value=("Miku", True)):
+        with patch("src.qt.compat.QInputDialog.getText", return_value=("Miku", True)) as ask_title:
             self.tab.generate_customs("imgchest")
+        self.assertEqual(ask_title.call_args.kwargs["text"], "Sugerido")
         self.assertEqual(self.main.batch_calls[0][:2], ("imgchest", "Miku"))
-        self.assertEqual(self.main.links, [("Miku", ["https://imgchest/0", "https://imgchest/1"])])
+        expected = [os.path.join(self.tmp, "7.jpg"), os.path.join(self.tmp, "8.jpg")]
         self.assertEqual(
-            QGuiApplication.clipboard().text(),
-            "$ai Miku $\nhttps://imgchest/0 $\nhttps://imgchest/1",
+            self.main.links,
+            [("Miku", ["https://imgchest/0", "https://imgchest/1"], {"errors": [], "review_paths": expected})],
         )
+        # uma janela só: a revisão abre pelo botão dela, e não por cima
+        self.assertEqual(self.main.reviews, [])
+        self.assertEqual(self.main.warnings, [])
 
     def test_no_selection_warns_without_downloading(self):
         self.tab.selection_state.clear()

@@ -1,7 +1,19 @@
 """Comando do Mudae que adiciona as imagens enviadas a uma custom."""
+import re
 
 # Limite de caracteres de uma mensagem do Discord (sem Nitro)
 DISCORD_MESSAGE_LIMIT = 2000
+
+
+def suggest_title(query):
+    """Nome sugerido para a custom a partir das tags buscadas.
+
+    "hatsune_miku" -> "Hatsune Miku"; "nihilux_(honkai:_star_rail)" -> "Nihilux".
+    Mesma regra do `suggestTitle` do app do celular.
+    """
+    tag = next(iter((query or "").split()), "")
+    name = re.sub(r"_\(.*\)$", "", tag).replace("_", " ").strip()
+    return re.sub(r"\b[^\W\d_]", lambda match: match.group().upper(), name)
 
 
 def mudae_command(title, links):
