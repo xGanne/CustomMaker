@@ -2,7 +2,7 @@ QT_AVAILABLE = False
 PYSIDE_IMPORT_ERROR = None
 
 try:
-    from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRunnable, QSize, QStandardPaths, Qt, QThreadPool, QTimer, Signal, Slot
+    from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QPointF, QRunnable, QSize, QStandardPaths, Qt, QThreadPool, QTimer, Signal, Slot
     from PySide6.QtGui import QAction, QBrush, QColor, QFont, QGuiApplication, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QTextOption, QTransform
     from PySide6.QtWidgets import (
         QAbstractItemView,

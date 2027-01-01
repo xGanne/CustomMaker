@@ -51,6 +51,7 @@ logger = logging.getLogger(__name__)
 if QT_AVAILABLE:
     from src.qt.compat import (
         QAction,
+        QByteArray,
         QApplication,
         QCheckBox,
         QComboBox,
@@ -141,6 +142,7 @@ if QT_AVAILABLE:
             self._apply_icon()
             self.setAcceptDrops(True)
             self._build_ui()
+            self._restore_geometry()
             self._register_shortcuts()
             self.refresh_options_bar()
             self.refresh_current_canvas()
@@ -190,7 +192,7 @@ if QT_AVAILABLE:
             root_layout.setContentsMargins(8, 8, 8, 8)
             root_layout.setSpacing(0)
 
-            splitter = QSplitter(Qt.Horizontal, self)
+            splitter = self._main_splitter = QSplitter(Qt.Horizontal, self)
             root_layout.addWidget(splitter)
 
             # Esquerda: barra de opções + canvas
@@ -286,6 +288,45 @@ if QT_AVAILABLE:
             layout.addWidget(footer)
             return container
 
+        # ── Lembrar tamanho, posição e divisórias ──────────────────────────
+
+        _dividers_restored = False
+
+        def _restore_geometry(self):
+            """Se o monitor salvo não existir mais, o Qt traz a janela para um que existe."""
+            layout = self.app_config.get("window_layout")
+            if layout:
+                self.restoreGeometry(QByteArray.fromBase64(layout["geometry"].encode("ascii", "ignore")))
+
+        def showEvent(self, event):
+            super().showEvent(event)
+            if not self._dividers_restored:
+                self._dividers_restored = True
+                # só com a janela no tamanho final (maximizada, por exemplo) as
+                # medidas salvas valem; antes o Qt as redistribuiria
+                QTimer.singleShot(0, self, self._restore_dividers)
+
+        def _restore_dividers(self):
+            layout = self.app_config.get("window_layout")
+            if not layout:
+                return
+            self._main_splitter.setSizes(layout["columns"])
+            if self.image_list_panel.is_collapsed:
+                self._right_sizes_before_collapse = layout["rows"]
+            else:
+                self._right_splitter.setSizes(layout["rows"])
+
+        def _save_window_layout(self):
+            if not self._dividers_restored:
+                return  # nunca apareceu: as medidas não são de verdade
+            collapsed = self.image_list_panel.is_collapsed
+            rows = self._right_sizes_before_collapse if collapsed else self._right_splitter.sizes()
+            self.app_config.set("window_layout", {
+                "geometry": bytes(self.saveGeometry().toBase64()).decode("ascii"),
+                "columns": self._main_splitter.sizes(),
+                "rows": rows or self._right_splitter.sizes(),
+            })
+
         # ── Lista de imagens recolhível na aba Online ──────────────────────
 
         SHORT_WINDOW_HEIGHT = 900
@@ -325,8 +366,10 @@ if QT_AVAILABLE:
             toolbar.setIconSize(QSize(22, 22))
             self.addToolBar(Qt.LeftToolBarArea, toolbar)
 
-            def _tool_btn(icon_name, tip, handler, shortcut="", checkable=False):
+            def _tool_btn(icon_name, label, tip, handler, shortcut="", checkable=False):
                 btn = QToolButton()
+                btn.setText(label)
+                btn.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
                 icon = make_icon(icon_name)
                 if icon:
                     btn.setIcon(icon)
@@ -335,14 +378,14 @@ if QT_AVAILABLE:
                 btn.clicked.connect(handler)
                 return btn
 
-            self._folder_btn = _tool_btn("folder-open", "Selecionar Pasta  (clique direito: recentes)", self.load_folder, "Ctrl+O")
+            self._folder_btn = _tool_btn("folder-open", "Abrir", "Selecionar Pasta  (clique direito: recentes)", self.load_folder, "Ctrl+O")
             self._folder_btn.setContextMenuPolicy(Qt.CustomContextMenu)
             self._folder_btn.customContextMenuRequested.connect(self._show_recent_folders_menu)
             toolbar.addWidget(self._folder_btn)
-            toolbar.addWidget(_tool_btn("clipboard", "Colar Imagem", self.paste_image, "Ctrl+V"))
+            toolbar.addWidget(_tool_btn("clipboard", "Colar", "Colar Imagem", self.paste_image, "Ctrl+V"))
             # clique desfaz; a setinha abre o histórico da imagem (salto direto)
             self._undo_btn = _tool_btn(
-                "arrow-uturn-left", "Desfazer  (setinha: histórico · Ctrl+Alt+Z: alternar com o anterior)",
+                "arrow-uturn-left", "Desfazer", "Desfazer  (setinha: histórico · Ctrl+Alt+Z: alternar com o anterior)",
                 self.undo_current_image, "Ctrl+Z",
             )
             history_menu = QMenu(self._undo_btn)
@@ -351,23 +394,23 @@ if QT_AVAILABLE:
             self._undo_btn.setPopupMode(QToolButton.MenuButtonPopup)
             toolbar.addWidget(self._undo_btn)
             toolbar.addSeparator()
-            toolbar.addWidget(_tool_btn("arrows-pointing-out", "Auto Fit", self.apply_auto_fit, "Alt+B"))
+            toolbar.addWidget(_tool_btn("arrows-pointing-out", "Ajustar", "Auto Fit", self.apply_auto_fit, "Alt+B"))
             self._toolbar_smart_fit_btn = _tool_btn(
-                "face-smile", "Ajuste Inteligente — repita para alternar entre rostos", self.apply_intelligent_fit, "Alt+F"
+                "face-smile", "Rosto", "Ajuste Inteligente — repita para alternar entre rostos", self.apply_intelligent_fit, "Alt+F"
             )
             toolbar.addWidget(self._toolbar_smart_fit_btn)
-            toolbar.addWidget(_tool_btn("magnifying-glass", "Zoom 100%", self.zoom_to_actual_size, "Ctrl+0"))
+            toolbar.addWidget(_tool_btn("magnifying-glass", "100%", "Zoom 100%", self.zoom_to_actual_size, "Ctrl+0"))
             toolbar.addSeparator()
             self._toolbar_pick_btn = _tool_btn(
-                "eye-dropper", "Pick Color — clique: todas · Shift+clique: só esta · Ctrl: média 3×3 · Esc: sair",
+                "eye-dropper", "Cor", "Pick Color — clique: todas · Shift+clique: só esta · Ctrl: média 3×3 · Esc: sair",
                 self._toggle_color_picker_btn, checkable=True
             )
             toolbar.addWidget(self._toolbar_pick_btn)
             toolbar.addSeparator()
-            toolbar.addWidget(_tool_btn("rotate-left", "Rotacionar Esquerda", lambda: self.rotate_current_image("left"), "Ctrl+Q"))
-            toolbar.addWidget(_tool_btn("rotate-right", "Rotacionar Direita", lambda: self.rotate_current_image("right"), "Ctrl+E"))
+            toolbar.addWidget(_tool_btn("rotate-left", "Girar esq.", "Rotacionar Esquerda", lambda: self.rotate_current_image("left"), "Ctrl+Q"))
+            toolbar.addWidget(_tool_btn("rotate-right", "Girar dir.", "Rotacionar Direita", lambda: self.rotate_current_image("right"), "Ctrl+E"))
             toolbar.addSeparator()
-            toolbar.addWidget(_tool_btn("cog", "Configurações", self._open_settings))
+            toolbar.addWidget(_tool_btn("cog", "Opções", "Configurações", self._open_settings))
 
         def _build_options_bar(self, parent_widget, parent_layout):
             bar = QWidget(parent_widget)
@@ -1554,6 +1597,7 @@ if QT_AVAILABLE:
             if self.editor_state.image_list:
                 self.ui_preferences.last_folder = os.path.dirname(self.editor_state.image_list[0])
             self.ui_preferences.save_to_app_config(self.app_config)
+            self._save_window_layout()
             self.app_config.save()
             self.stop_preview_animation()
             # tasks em andamento param no próximo ponto de checagem, em vez de

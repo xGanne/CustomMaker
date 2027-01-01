@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -129,6 +130,25 @@ class TestDefaultFramingConfig(unittest.TestCase):
             with patch("src.core.app_config.CONFIG_FILE", config_path):
                 cfg = AppConfig()
             self.assertEqual(cfg.get("default_framing"), "intelligent")
+
+
+class TestWindowLayoutConfig(unittest.TestCase):
+    def test_broken_layout_is_dropped(self):
+        good = {"geometry": "AAAA", "columns": [900, 400], "rows": [500, 200]}
+        for saved, expected in (
+            (good, good),
+            ("x", None),
+            ({**good, "geometry": 5}, None),
+            ({**good, "columns": [900]}, None),
+            ({**good, "rows": [500, "a"]}, None),
+            ({**good, "rows": [0, 0]}, None),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = os.path.join(tmp, "config.json")
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump({"window_layout": saved}, f)
+                with patch("src.core.app_config.CONFIG_FILE", path):
+                    self.assertEqual(AppConfig().get("window_layout"), expected, saved)
 
 
 class TestRemovedKeys(unittest.TestCase):

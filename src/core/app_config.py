@@ -27,6 +27,16 @@ logger = logging.getLogger(__name__)
 CURRENT_CONFIG_VERSION = 4
 
 
+def _valid_window_layout(layout):
+    if not isinstance(layout, dict) or not isinstance(layout.get("geometry"), str):
+        return False
+    return all(
+        isinstance(sizes, list) and len(sizes) == 2 and all(type(s) is int and s >= 0 for s in sizes)
+        and sum(sizes) > 0
+        for sizes in (layout.get("columns"), layout.get("rows"))
+    )
+
+
 DEFAULT_CONFIG = {
     "config_version": CURRENT_CONFIG_VERSION,
     "last_folder": None,
@@ -76,6 +86,8 @@ DEFAULT_CONFIG = {
     "canvas_guides_pinned": False,
     # tamanho da custom na tela: "fit", "1", "1.5" ou "2"
     "canvas_view_scale": "fit",
+    # janela ao fechar: {"geometry": base64 do Qt, "columns": [...], "rows": [...]}
+    "window_layout": None,
     # lista de imagens recolhida na aba Online (None: só em janelas baixas)
     "online_list_collapsed": None,
     # versão nova (só no exe): a versão dispensada não é oferecida de novo
@@ -165,6 +177,8 @@ class AppConfig:
             migrated["canvas_view_scale"] = "fit"
         if not isinstance(migrated.get("online_list_collapsed"), bool):
             migrated["online_list_collapsed"] = None
+        if not _valid_window_layout(migrated.get("window_layout")):
+            migrated["window_layout"] = None
 
         if not isinstance(migrated.get("strobe_warning_acknowledged"), bool):
             migrated["strobe_warning_acknowledged"] = DEFAULT_CONFIG["strobe_warning_acknowledged"]

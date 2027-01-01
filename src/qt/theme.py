@@ -298,6 +298,13 @@ QToolButton {{
     min-height: 38px;
     padding: 4px;
 }}
+/* barra lateral: ícone com o nome embaixo */
+QToolBar QToolButton {{
+    font-size: 10px;
+    min-width: 50px;
+    min-height: 42px;
+    padding: 3px 2px;
+}}
 QToolButton:hover {{
     background-color: {T["surface_muted"]};
     color: {T["text_primary"]};
