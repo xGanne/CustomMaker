@@ -48,8 +48,9 @@ class AdjustmentsMixin:
             self.save_state_for_undo("Ajuste inteligente")
         faces = ImageProcessor.detect_faces_ranked(image, self.face_cascade)
         if not faces:
-            self.show_warning("Ajuste", "Nenhum rosto detectado. Aplicando auto fit.")
             self.apply_auto_fit(push_undo=False)
+            # depois do ajuste: a mensagem dele ("Auto fit aplicado") esconderia esta
+            self.show_status("Nenhum rosto detectado: a imagem foi só ajustada à borda.", timeout_ms=8000)
             return
         # repetir o ajuste na mesma imagem passa para o próximo rosto (do maior
         # para o menor): em imagens com várias pessoas, a personagem da custom
@@ -99,7 +100,7 @@ class AdjustmentsMixin:
             self.set_edited_image_for_current(rotated)
             rotated.close()
         self.apply_auto_fit(push_undo=False)
-        self.show_status(f"Prévia rotacionada para {direction}.")
+        self.show_status(f"Imagem girada para a {'esquerda' if direction == 'left' else 'direita'}.")
 
     def apply_preset(self, data):
         from src.core.preset_manager import apply_preset_to_state

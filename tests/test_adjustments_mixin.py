@@ -219,6 +219,17 @@ class TestIntelligentFitCyclesFaces(unittest.TestCase):
             adj.apply_intelligent_fit()
         self.assertEqual(adj._statuses[-1], "Ajuste inteligente aplicado.")
 
+    def test_no_face_is_told_without_a_dialog(self):
+        from src.core.image_processor import ImageProcessor
+        from src.qt.mixins.adjustments_mixin import AdjustmentsMixin
+        adj = self._adjuster()
+        adj.apply_auto_fit = lambda push_undo=True: AdjustmentsMixin.apply_auto_fit(adj, push_undo)
+        with patch.object(ImageProcessor, "detect_faces_ranked", return_value=[]):
+            adj.apply_intelligent_fit()
+        self.assertEqual(adj._warnings, [])
+        self.assertIn("Nenhum rosto detectado", adj._statuses[-1])  # não some atrás de "Auto fit aplicado"
+        self.assertIn("/grupo.png", adj.editor_state.image_states)
+
     def test_undo_steps_are_named_after_the_action(self):
         from src.core.image_processor import ImageProcessor
         from src.qt.mixins.adjustments_mixin import AdjustmentsMixin
