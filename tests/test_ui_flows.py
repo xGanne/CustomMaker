@@ -714,6 +714,56 @@ class TestFinishingTouches(unittest.TestCase):
             width = button.fontMetrics().horizontalAdvance(button.text())
             self.assertLessEqual(width, button.width() - 4, button.text())
 
+    # ── Lembrar a janela ────────────────────────────────────────────────
+
+    def test_size_position_and_dividers_come_back(self):
+        window = self._open()
+        self._show(window)
+        window.setGeometry(40, 30, 700, 620)
+        self.app.processEvents()
+        window._main_splitter.setSizes([250, 420])
+        window._right_splitter.setSizes([300, 220])
+        self.app.processEvents()
+        saved = (window.geometry(), window._main_splitter.sizes(), window._right_splitter.sizes())
+        window.close()
+        again = self._open()
+        self._show(again)
+        self.assertEqual((again.geometry(), again._main_splitter.sizes(), again._right_splitter.sizes()), saved)
+
+    def test_maximized_comes_back_maximized(self):
+        window = self._open()
+        window.showMaximized()
+        self.app.processEvents()
+        window.close()
+        again = self._open()
+        self._show(again)
+        self.assertTrue(again.isMaximized())
+
+    def test_missing_monitor_opens_on_the_main_one(self):
+        window = self._open()
+        self._show(window)
+        window.setGeometry(9000, 5000, 700, 620)
+        self.app.processEvents()
+        window.close()
+        again = self._open()
+        self._show(again)
+        screen = self.app.primaryScreen().availableGeometry()
+        self.assertTrue(screen.contains(again.geometry().center()), again.geometry())
+
+    def test_collapsed_list_does_not_become_the_saved_division(self):
+        window = self._open()
+        self._show(window)
+        window.setGeometry(40, 30, 700, 620)
+        self.app.processEvents()
+        before = window._right_splitter.sizes()
+        window.app_config.set("online_list_collapsed", True)
+        window.tabs.setCurrentIndex(1)
+        self.app.processEvents()
+        window.close()
+        again = self._open()
+        self._show(again)
+        self.assertEqual(again._right_splitter.sizes(), before)
+
 
 class TestBatchResultOrder(unittest.TestCase):
     """F5: resultados do lote saem na ordem da lista, não na de conclusão."""

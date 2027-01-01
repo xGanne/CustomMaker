@@ -51,6 +51,7 @@ logger = logging.getLogger(__name__)
 if QT_AVAILABLE:
     from src.qt.compat import (
         QAction,
+        QByteArray,
         QApplication,
         QCheckBox,
         QComboBox,
@@ -141,6 +142,7 @@ if QT_AVAILABLE:
             self._apply_icon()
             self.setAcceptDrops(True)
             self._build_ui()
+            self._restore_geometry()
             self._register_shortcuts()
             self.refresh_options_bar()
             self.refresh_current_canvas()
@@ -190,7 +192,7 @@ if QT_AVAILABLE:
             root_layout.setContentsMargins(8, 8, 8, 8)
             root_layout.setSpacing(0)
 
-            splitter = QSplitter(Qt.Horizontal, self)
+            splitter = self._main_splitter = QSplitter(Qt.Horizontal, self)
             root_layout.addWidget(splitter)
 
             # Esquerda: barra de opções + canvas
@@ -285,6 +287,45 @@ if QT_AVAILABLE:
             layout.addWidget(area, 1)
             layout.addWidget(footer)
             return container
+
+        # ── Lembrar tamanho, posição e divisórias ──────────────────────────
+
+        _dividers_restored = False
+
+        def _restore_geometry(self):
+            """Se o monitor salvo não existir mais, o Qt traz a janela para um que existe."""
+            layout = self.app_config.get("window_layout")
+            if layout:
+                self.restoreGeometry(QByteArray.fromBase64(layout["geometry"].encode("ascii", "ignore")))
+
+        def showEvent(self, event):
+            super().showEvent(event)
+            if not self._dividers_restored:
+                self._dividers_restored = True
+                # só com a janela no tamanho final (maximizada, por exemplo) as
+                # medidas salvas valem; antes o Qt as redistribuiria
+                QTimer.singleShot(0, self, self._restore_dividers)
+
+        def _restore_dividers(self):
+            layout = self.app_config.get("window_layout")
+            if not layout:
+                return
+            self._main_splitter.setSizes(layout["columns"])
+            if self.image_list_panel.is_collapsed:
+                self._right_sizes_before_collapse = layout["rows"]
+            else:
+                self._right_splitter.setSizes(layout["rows"])
+
+        def _save_window_layout(self):
+            if not self._dividers_restored:
+                return  # nunca apareceu: as medidas não são de verdade
+            collapsed = self.image_list_panel.is_collapsed
+            rows = self._right_sizes_before_collapse if collapsed else self._right_splitter.sizes()
+            self.app_config.set("window_layout", {
+                "geometry": bytes(self.saveGeometry().toBase64()).decode("ascii"),
+                "columns": self._main_splitter.sizes(),
+                "rows": rows or self._right_splitter.sizes(),
+            })
 
         # ── Lista de imagens recolhível na aba Online ──────────────────────
 
@@ -1556,6 +1597,7 @@ if QT_AVAILABLE:
             if self.editor_state.image_list:
                 self.ui_preferences.last_folder = os.path.dirname(self.editor_state.image_list[0])
             self.ui_preferences.save_to_app_config(self.app_config)
+            self._save_window_layout()
             self.app_config.save()
             self.stop_preview_animation()
             # tasks em andamento param no próximo ponto de checagem, em vez de
