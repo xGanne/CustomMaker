@@ -937,7 +937,7 @@ const PALETTE = [...Object.entries(rules.colors).reduce(
 )];
 
 /** Faixa de cores da borda: as prontas e, no fim, a personalizada. */
-function colorSwatches(onChange: () => void): HTMLElement {
+function colorSwatches(onChange: () => void): { row: HTMLElement; pick: (color: string) => void } {
   const pick = (color: string) => {
     state.color = color;
     store.set("color", color);
@@ -965,15 +965,23 @@ function colorSwatches(onChange: () => void): HTMLElement {
   mark();
   const row = h("div.swatches", { role: "group", "aria-label": "Cor da borda" }, ...presets, custom);
   // a escolhida pode estar fora da parte visível da faixa
-  requestAnimationFrame(() => {
+  const reveal = () => {
     const on = row.querySelector<HTMLElement>(".on");
     if (on) row.scrollLeft = on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
-  });
-  return row;
+  };
+  requestAnimationFrame(reveal);
+  return {
+    row,
+    pick: (color) => {
+      pick(color);
+      reveal();
+    },
+  };
 }
 
-/** Cor e estilo da borda (enquadrar e gerar). */
-function borderControls(onChange: () => void): HTMLElement[] {
+/** Cor e estilo da borda (enquadrar e gerar). `pick` troca a cor por código (conta-gotas). */
+function borderControls(onChange: () => void): { swatches: HTMLElement; style: HTMLElement; pick: (color: string) => void } {
+  const { row, pick } = colorSwatches(onChange);
   const styleSelect = h("select", {
     onchange: () => {
       state.style = styleSelect.value as BorderStyle;
@@ -981,10 +989,7 @@ function borderControls(onChange: () => void): HTMLElement[] {
       onChange();
     },
   }, ...Object.entries(rules.styles).map(([key, label]) => h("option", { value: key, selected: key === state.style }, label)));
-  return [
-    colorSwatches(onChange),
-    h("label.field", {}, "Estilo", styleSelect),
-  ];
+  return { swatches: row, style: h("label.field", {}, "Estilo", styleSelect), pick };
 }
 
 // ── Enquadrar ───────────────────────────────────────────────────────────
@@ -1049,6 +1054,19 @@ function frameView(): HTMLElement {
       if (editor.element.isConnected) void loadSource(next).catch(() => {});
     }, () => {});
   }
+  const border = borderControls(refreshOverlay);
+  const setPicking = (on: boolean) => {
+    pickButton.textContent = on ? "Cancelar" : "Pegar cor";
+    pickButton.setAttribute("aria-pressed", String(on));
+    editor.pickColor(on ? (color) => {
+      setPicking(false);
+      border.pick(color);
+    } : null);
+  };
+  const pickButton = h("button.button", {
+    type: "button", "aria-pressed": "false", title: "Usar na borda uma cor da imagem",
+    onclick: () => setPicking(pickButton.getAttribute("aria-pressed") !== "true"),
+  }, "Pegar cor");
   const go = (delta: number) => {
     state.editIndex += delta;
     render();
@@ -1059,7 +1077,9 @@ function frameView(): HTMLElement {
       h("div.title", {}, h("strong", {}, `Enquadrar · ${state.editIndex + 1} de ${list.length}`),
         gestureHint ? h("span.hint", {}, "Arraste para mover · dois dedos para zoom · toque duplo para encaixar") : null)),
     editor.element,
-    h("div.toolbar", {}, ...borderControls(refreshOverlay),
+    h("div.toolbar", {},
+      h("div.colors", {}, border.swatches, pickButton),
+      border.style,
       h("button.button", { type: "button", onclick: () => editor.fit() }, "Encaixar"),
       undo),
     h("nav.pager", {},
@@ -1225,6 +1245,7 @@ function generateView(): HTMLElement {
     building = new Promise((resolve) => setTimeout(resolve, REBUILD_DELAY_MS))
       .then(() => (run === generation ? buildAll(grid) : undefined));
   };
+  const border = borderControls(rebuildSoon);
   const typed = [state.draft, state.upload].find((saved) => saved?.items === itemsKey());
   const titleInput = h("input", {
     type: "text", value: typed?.title ?? suggestedTitle(),
@@ -1264,7 +1285,7 @@ function generateView(): HTMLElement {
     h("header.bar", {},
       h("button.icon", { type: "button", "aria-label": "Voltar", onclick: () => history.back() }, "←"),
       h("div.title", {}, h("strong", {}, `${list.length} custom(s)`))),
-    h("div.toolbar", {}, ...borderControls(rebuildSoon)),
+    h("div.toolbar", {}, border.swatches, border.style),
     h("p.hint#status", {}, ""),
     // no navegador o rodapé já tem "Baixar"
     isNativeApp() ? h("button.button.wide.save", { type: "button", onclick: () => void saveAll() }, "Salvar na galeria") : null,

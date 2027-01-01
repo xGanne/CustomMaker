@@ -260,6 +260,19 @@ label.button:has(:focus-visible) {
 
 /* ── cor da borda ──────────────────────────────────────────── */
 
+/* bolinhas rolando de um lado e o conta-gotas fixo do outro */
+.colors {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.colors .swatches {
+  flex: 1 1 0;
+}
+
 .swatches {
   position: relative; /* a posição das bolinhas conta a partir da faixa */
   flex: 1 0 100%;
@@ -577,6 +590,63 @@ label.button:has(:focus-visible) {
   color: var(--muted);
 }
 
+/* conta-gotas: lupa acima do dedo */
+.stage.picking {
+  cursor: crosshair;
+}
+
+.loupe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 4px 4px 6px;
+  border: 4px solid var(--picked);
+  border-radius: var(--radius);
+  background: var(--panel);
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.loupe canvas {
+  display: block;
+}
+
+/* o pixel que vai ser pego: o do meio (11 px por pixel da imagem) */
+.loupe::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 59px;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
+  outline: 2px solid #fff;
+  box-shadow: 0 0 0 3px #000;
+}
+
+.pick-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  text-align: center;
+  font-size: 0.9rem;
+  pointer-events: none;
+}
+
+.loupe[hidden],
+.pick-hint[hidden] {
+  display: none;
+}
+
 /* celular deitado: imagem na altura toda à esquerda, controles à direita */
 @media (orientation: landscape) and (max-height: 500px) {
   .framing {
@@ -693,8 +763,8 @@ dialog.viewer[open] {
   gap: 8px;
 }
 
-.viewer footer .primary {
-  flex: 1;
+.viewer footer .button:not(.primary) {
+  flex: 0 0 72px;
 }
 
 .viewer-picture {
