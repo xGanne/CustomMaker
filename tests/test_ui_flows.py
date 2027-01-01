@@ -625,6 +625,81 @@ class TestOnlineTabLayout(unittest.TestCase):
         self.assertEqual(self.window._right_splitter.sizes(), before)
 
 
+@unittest.skipUnless(QT_AVAILABLE, "PySide6 not installed")
+class TestFinishingTouches(unittest.TestCase):
+    """Configurações, barra lateral e lembrar a janela."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = _app()
+
+    def setUp(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for patcher in (
+            patch("src.core.app_config.CONFIG_FILE", os.path.join(tmp, "config.json")),
+            patch("src.core.preset_manager.PRESETS_FILE", os.path.join(tmp, "presets.json")),
+            patch("src.core.env_file.ENV_FILE", os.path.join(tmp, ".env")),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        from src.qt.theme import build_stylesheet
+        self.addCleanup(self.app.setStyleSheet, self.app.styleSheet())
+        self.app.setStyleSheet(build_stylesheet())
+
+    def _open(self):
+        from src.core.app_config import AppConfig
+        from src.qt.main_window import QtMainWindow
+        window = QtMainWindow(AppConfig())
+        self.addCleanup(dispose_window, self.app, window)
+        # a tela dos testes tem 800 px: sem isto a janela não caberia nela
+        window.setMinimumSize(300, 300)
+        return window
+
+    def _show(self, window):
+        window.show()
+        for _ in range(3):
+            self.app.processEvents()
+
+    # ── Configurações ───────────────────────────────────────────────────
+
+    def _settings(self, **values):
+        from src.core.app_config import AppConfig
+        from src.qt.dialogs.settings_dialog import SettingsDialog
+        config = AppConfig()
+        for key, value in values.items():
+            config.set(key, value)
+        dialog = SettingsDialog(config)
+        self.addCleanup(dialog.deleteLater)
+        return dialog, config
+
+    def test_number_fields_do_not_overlap(self):
+        dialog, _config = self._settings()
+        dialog.show()
+        for index in range(dialog.tabs.count()):
+            dialog.tabs.setCurrentIndex(index)
+            self.app.processEvents()
+            fields = [f for f in dialog.tabs.currentWidget().findChildren(compat.QSpinBox) if f.isVisible()]
+            tops = sorted((f.mapTo(dialog, f.rect().topLeft()).y(), f.height()) for f in fields)
+            for (top, height), (below, _h) in zip(tops, tops[1:]):
+                self.assertLessEqual(top + height, below)
+            for _top, height in tops:
+                self.assertGreaterEqual(height, 34)
+
+    def test_ai_modes_have_names_and_keep_the_saved_values(self):
+        for mode in ("safe", "off", "provider_default"):
+            dialog, config = self._settings(ai_mode=mode)
+            self.assertNotIn(dialog._ai_mode.currentText(), ("safe", "off", "provider_default"))
+            dialog._save()
+            self.assertEqual(config.get("ai_mode"), mode)
+
+    def test_cancel_is_secondary(self):
+        dialog, _config = self._settings()
+        buttons = {b.text().replace("&", ""): b.property("class") for b in
+                   dialog.findChild(compat.QDialogButtonBox).buttons()}
+        self.assertEqual(sorted(buttons.values(), key=str), [None, "secondary"])
+
+
 class TestBatchResultOrder(unittest.TestCase):
     """F5: resultados do lote saem na ordem da lista, não na de conclusão."""
 

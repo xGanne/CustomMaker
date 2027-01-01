@@ -15,12 +15,21 @@ if QT_AVAILABLE:
         QLabel,
         QLineEdit,
         QPushButton,
+        QScrollArea,
         QSpinBox,
         QTabWidget,
         QTextEdit,
         QVBoxLayout,
         QWidget,
     )
+
+
+# ai_mode salvo → nome na tela
+AI_MODE_LABELS = {
+    "safe": "Segura (descreve em texto)",
+    "off": "Desligada",
+    "provider_default": "Padrão do Gemini",
+}
 
 
 if QT_AVAILABLE:
@@ -32,23 +41,24 @@ if QT_AVAILABLE:
             self.imgchest_token_changed = False
             self._task_runner = QtTaskRunner(self)
             self.setWindowTitle("Configurações")
-            self.resize(540, 480)
+            self.resize(560, 600)
             self.setModal(True)
 
             layout = QVBoxLayout(self)
             tabs = self.tabs = QTabWidget()
             layout.addWidget(tabs, 1)
 
-            tabs.addTab(self._build_appearance_tab(), "Aparência")
-            tabs.addTab(self._build_ai_tab(), "IA")
-            tabs.addTab(self._build_danbooru_tab(), "Danbooru")
-            self._export_tab = self._build_export_tab()
+            tabs.addTab(self._page(self._build_appearance_tab()), "Aparência")
+            tabs.addTab(self._page(self._build_ai_tab()), "IA")
+            tabs.addTab(self._page(self._build_danbooru_tab()), "Danbooru")
+            self._export_tab = self._page(self._build_export_tab())
             tabs.addTab(self._export_tab, "Exportação")
-            tabs.addTab(self._build_performance_tab(), "Performance")
+            tabs.addTab(self._page(self._build_performance_tab()), "Performance")
 
             buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
             buttons.accepted.connect(self._save)
             buttons.rejected.connect(self.reject)
+            buttons.button(QDialogButtonBox.Cancel).setProperty("class", "secondary")
             layout.addWidget(buttons)
 
         def show_imgchest_token(self):
@@ -136,8 +146,9 @@ if QT_AVAILABLE:
             form = QFormLayout()
 
             self._ai_mode = QComboBox()
-            self._ai_mode.addItems(["safe", "off", "provider_default"])
-            self._ai_mode.setCurrentText(self.app_config.get("ai_mode", "safe"))
+            for mode, label in AI_MODE_LABELS.items():
+                self._ai_mode.addItem(label, mode)
+            self._ai_mode.setCurrentIndex(max(0, self._ai_mode.findData(self.app_config.get("ai_mode", "safe"))))
             form.addRow("Modo da IA:", self._ai_mode)
 
             layout.addLayout(form)
@@ -308,8 +319,20 @@ if QT_AVAILABLE:
         # ── Helpers ────────────────────────────────────────────────────────
 
         @staticmethod
+        def _page(content):
+            """Aba com rolagem: numa tela baixa os campos rolam em vez de se espremer."""
+            area = QScrollArea()
+            area.setWidgetResizable(True)
+            area.setFrameShape(QScrollArea.NoFrame)
+            area.setWidget(content)
+            return area
+
+        @staticmethod
         def _spin_field(value, minimum, maximum):
             field = QSpinBox()
+            # o mínimo que o Qt calcula ignora a altura do tema, e os campos eram
+            # espremidos uns sobre os outros na aba mais cheia
+            field.setMinimumHeight(34)
             field.setRange(minimum, maximum)
             try:
                 field.setValue(int(value))
@@ -322,7 +345,7 @@ if QT_AVAILABLE:
             self.theme_changed = theme != self.app_config.get("ui_theme_variant", DEFAULT_THEME_VARIANT)
             self.app_config.set("ui_theme_variant", theme)
             self.app_config.set("auto_download_updates", self._auto_download_updates.isChecked())
-            self.app_config.set("ai_mode", self._ai_mode.currentText())
+            self.app_config.set("ai_mode", self._ai_mode.currentData())
             prompt = self._ai_base_prompt.toPlainText().strip()
             if prompt:
                 self.app_config.set("ai_base_prompt", prompt)

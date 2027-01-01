@@ -100,7 +100,7 @@ class AIPipelineManager:
     ) -> AIResult:
         if self.mode == "off":
             # barreira final: com a IA desligada nenhuma imagem sai do app
-            return AIResult(kind="error", error_message="IA desativada nas Configurações (modo off).")
+            return AIResult(kind="error", error_message="IA desativada nas Configurações.")
         options = {"strength": strength}
         merged_prompt = f"{self.base_prompt} {prompt_suffix}".strip()
         return self.provider.apply(image=image, prompt=merged_prompt, options=options, status_callback=status_callback)
