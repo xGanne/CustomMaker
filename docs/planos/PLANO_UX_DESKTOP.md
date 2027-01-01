@@ -12,7 +12,7 @@
 |---|---|---|---|---|
 | D1 | Correções que confundem ou perdem trabalho | 1–6 | Médio | Pronta (`3623a79`) |
 | D2 | Envio ao ImgChest sem atrito | 7–8 | Pequeno | Pronta (`c410147`, `96060eb`) |
-| D3 | Desempenho | 9–13 | Pequeno/Médio | A fazer |
+| D3 | Desempenho | 9–13 | Pequeno/Médio | Pronta (`821a5d9` a `400daca`) |
 | D4 | Canvas e aba Online | 14–16 | Médio | A fazer |
 | D5 | Acabamento | 17–20 | Pequeno | A fazer |
 
