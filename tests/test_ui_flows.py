@@ -699,6 +699,21 @@ class TestFinishingTouches(unittest.TestCase):
                    dialog.findChild(compat.QDialogButtonBox).buttons()}
         self.assertEqual(sorted(buttons.values(), key=str), [None, "secondary"])
 
+    # ── Barra lateral ───────────────────────────────────────────────────
+
+    def test_sidebar_buttons_are_labelled_and_fit(self):
+        window = self._open()
+        window.resize(1366, 728)
+        self._show(window)
+        buttons = [b for b in window.findChild(compat.QToolBar).findChildren(compat.QToolButton)
+                   if b.objectName() != "qt_toolbar_ext_button"]
+        self.assertEqual(len(buttons), 10)
+        for button in buttons:
+            self.assertTrue(button.text())
+            self.assertTrue(button.isVisible(), button.text())
+            width = button.fontMetrics().horizontalAdvance(button.text())
+            self.assertLessEqual(width, button.width() - 4, button.text())
+
 
 class TestBatchResultOrder(unittest.TestCase):
     """F5: resultados do lote saem na ordem da lista, não na de conclusão."""

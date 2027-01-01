@@ -325,8 +325,10 @@ if QT_AVAILABLE:
             toolbar.setIconSize(QSize(22, 22))
             self.addToolBar(Qt.LeftToolBarArea, toolbar)
 
-            def _tool_btn(icon_name, tip, handler, shortcut="", checkable=False):
+            def _tool_btn(icon_name, label, tip, handler, shortcut="", checkable=False):
                 btn = QToolButton()
+                btn.setText(label)
+                btn.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
                 icon = make_icon(icon_name)
                 if icon:
                     btn.setIcon(icon)
@@ -335,14 +337,14 @@ if QT_AVAILABLE:
                 btn.clicked.connect(handler)
                 return btn
 
-            self._folder_btn = _tool_btn("folder-open", "Selecionar Pasta  (clique direito: recentes)", self.load_folder, "Ctrl+O")
+            self._folder_btn = _tool_btn("folder-open", "Abrir", "Selecionar Pasta  (clique direito: recentes)", self.load_folder, "Ctrl+O")
             self._folder_btn.setContextMenuPolicy(Qt.CustomContextMenu)
             self._folder_btn.customContextMenuRequested.connect(self._show_recent_folders_menu)
             toolbar.addWidget(self._folder_btn)
-            toolbar.addWidget(_tool_btn("clipboard", "Colar Imagem", self.paste_image, "Ctrl+V"))
+            toolbar.addWidget(_tool_btn("clipboard", "Colar", "Colar Imagem", self.paste_image, "Ctrl+V"))
             # clique desfaz; a setinha abre o histórico da imagem (salto direto)
             self._undo_btn = _tool_btn(
-                "arrow-uturn-left", "Desfazer  (setinha: histórico · Ctrl+Alt+Z: alternar com o anterior)",
+                "arrow-uturn-left", "Desfazer", "Desfazer  (setinha: histórico · Ctrl+Alt+Z: alternar com o anterior)",
                 self.undo_current_image, "Ctrl+Z",
             )
             history_menu = QMenu(self._undo_btn)
@@ -351,23 +353,23 @@ if QT_AVAILABLE:
             self._undo_btn.setPopupMode(QToolButton.MenuButtonPopup)
             toolbar.addWidget(self._undo_btn)
             toolbar.addSeparator()
-            toolbar.addWidget(_tool_btn("arrows-pointing-out", "Auto Fit", self.apply_auto_fit, "Alt+B"))
+            toolbar.addWidget(_tool_btn("arrows-pointing-out", "Ajustar", "Auto Fit", self.apply_auto_fit, "Alt+B"))
             self._toolbar_smart_fit_btn = _tool_btn(
-                "face-smile", "Ajuste Inteligente — repita para alternar entre rostos", self.apply_intelligent_fit, "Alt+F"
+                "face-smile", "Rosto", "Ajuste Inteligente — repita para alternar entre rostos", self.apply_intelligent_fit, "Alt+F"
             )
             toolbar.addWidget(self._toolbar_smart_fit_btn)
-            toolbar.addWidget(_tool_btn("magnifying-glass", "Zoom 100%", self.zoom_to_actual_size, "Ctrl+0"))
+            toolbar.addWidget(_tool_btn("magnifying-glass", "100%", "Zoom 100%", self.zoom_to_actual_size, "Ctrl+0"))
             toolbar.addSeparator()
             self._toolbar_pick_btn = _tool_btn(
-                "eye-dropper", "Pick Color — clique: todas · Shift+clique: só esta · Ctrl: média 3×3 · Esc: sair",
+                "eye-dropper", "Cor", "Pick Color — clique: todas · Shift+clique: só esta · Ctrl: média 3×3 · Esc: sair",
                 self._toggle_color_picker_btn, checkable=True
             )
             toolbar.addWidget(self._toolbar_pick_btn)
             toolbar.addSeparator()
-            toolbar.addWidget(_tool_btn("rotate-left", "Rotacionar Esquerda", lambda: self.rotate_current_image("left"), "Ctrl+Q"))
-            toolbar.addWidget(_tool_btn("rotate-right", "Rotacionar Direita", lambda: self.rotate_current_image("right"), "Ctrl+E"))
+            toolbar.addWidget(_tool_btn("rotate-left", "Girar esq.", "Rotacionar Esquerda", lambda: self.rotate_current_image("left"), "Ctrl+Q"))
+            toolbar.addWidget(_tool_btn("rotate-right", "Girar dir.", "Rotacionar Direita", lambda: self.rotate_current_image("right"), "Ctrl+E"))
             toolbar.addSeparator()
-            toolbar.addWidget(_tool_btn("cog", "Configurações", self._open_settings))
+            toolbar.addWidget(_tool_btn("cog", "Opções", "Configurações", self._open_settings))
 
         def _build_options_bar(self, parent_widget, parent_layout):
             bar = QWidget(parent_widget)

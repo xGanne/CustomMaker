@@ -46,9 +46,10 @@ _ICONS: dict[str, str] = {
     ),
     "eye-dropper": (
         '<path stroke-linecap="round" stroke-linejoin="round"'
-        ' d="m15.042 21.672-1.358-5.072m0 0-2.51 2.225.569-9.47 5.227 7.917-3.286-.672Z'
-        "m-7.518-.267A8.25 8.25 0 1 1 20.25 10.5"
-        'M8.288 14.212A5.25 5.25 0 1 1 17.25 10.5" />'
+        ' d="m15 11.25 1.5 1.5.75-.75V8.758l2.276-.61a3 3 0 1 0-3.675-3.675l-.61 2.277H12l-.75.75 1.5 1.5'
+        "M15 11.25l-8.47 8.47c-.34.34-.8.53-1.28.53s-.94.19-1.28.53l-.97.97-.75-.75.97-.97"
+        "c.34-.34.53-.8.53-1.28s.19-.94.53-1.28L12.75 9"
+        'M15 11.25 12.75 9" />'
     ),
     "magnifying-glass": (
         '<path stroke-linecap="round" stroke-linejoin="round"'
@@ -69,11 +70,11 @@ _ICONS: dict[str, str] = {
         "c.098-.065.194-.127.302-.186.332-.184.582-.496.644-.87l.214-1.28Z"
         ' M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />'
     ),
-    "rotate-right": (
+    # quadrado com a seta para o lado do giro (Lucide, licença ISC)
+    "rotate-left": (
         '<path stroke-linecap="round" stroke-linejoin="round"'
-        " d=\"M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992"
-        "m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7"
-        'M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" />'
+        ' d="M20 9V7a2 2 0 0 0-2-2h-6m3-3-3 3 3 3'
+        'M20 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2" />'
     ),
 }
 
@@ -86,8 +87,8 @@ def make_icon(name: str, size: int = 22, color: str = None):
     path_el = _ICONS.get(name)
     flip = False
 
-    if path_el is None and name == "rotate-left":
-        path_el = _ICONS["rotate-right"]
+    if path_el is None and name == "rotate-right":
+        path_el = _ICONS["rotate-left"]
         flip = True
 
     if path_el is None:
