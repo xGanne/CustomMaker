@@ -226,6 +226,15 @@ class TestFramingKeys(TestGuidesKey):
         self.window.undo_current_image()
         self.assertEqual(self._framing(), before)
 
+    def test_moving_right_after_undo_can_be_undone(self):
+        Qt = compat.Qt
+        before = self._framing()
+        self._press(Qt.Key_Right, Qt.ShiftModifier)
+        self.window.undo_current_image()
+        self._press(Qt.Key_Down, Qt.ShiftModifier)
+        self.window.undo_current_image()
+        self.assertEqual(self._framing(), before)
+
     def test_other_image_starts_its_own_step(self):
         Qt = compat.Qt
         self._press(Qt.Key_Right, Qt.ShiftModifier)

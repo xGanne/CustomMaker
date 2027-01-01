@@ -527,7 +527,7 @@ if QT_AVAILABLE:
             self._base_pixmap = None
             self._current_size = None
             self._natural_size = None
-            self._last_gesture = (None, 0.0)  # a próxima imagem começa o próprio passo
+            self.end_gesture()  # a próxima imagem começa o próprio passo
             self._original_image = None
             self._before_after_active = False
             self._saved_edit_pos = None
@@ -816,6 +816,9 @@ if QT_AVAILABLE:
             if name != last_name or (now - last_time > 0.5 and not repeating):
                 self.interaction_started.emit(name)
             self._last_gesture = (name, now)
+
+        def end_gesture(self):
+            self._last_gesture = (None, 0.0)
 
         def nudge(self, dx, dy, repeating=False):
             """Move a imagem (dx, dy) pixels da custom."""
