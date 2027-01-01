@@ -76,6 +76,8 @@ DEFAULT_CONFIG = {
     "canvas_guides_pinned": False,
     # tamanho da custom na tela: "fit", "1", "1.5" ou "2"
     "canvas_view_scale": "fit",
+    # lista de imagens recolhida na aba Online (None: só em janelas baixas)
+    "online_list_collapsed": None,
     # versão nova (só no exe): a versão dispensada não é oferecida de novo
     "check_updates": True,
     # baixa em segundo plano; a troca só acontece quando o usuário reinicia
@@ -161,6 +163,8 @@ class AppConfig:
             migrated["canvas_guides_pinned"] = False
         if migrated.get("canvas_view_scale") not in ("fit", "1", "1.5", "2"):
             migrated["canvas_view_scale"] = "fit"
+        if not isinstance(migrated.get("online_list_collapsed"), bool):
+            migrated["online_list_collapsed"] = None
 
         if not isinstance(migrated.get("strobe_warning_acknowledged"), bool):
             migrated["strobe_warning_acknowledged"] = DEFAULT_CONFIG["strobe_warning_acknowledged"]

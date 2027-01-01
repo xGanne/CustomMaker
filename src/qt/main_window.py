@@ -233,7 +233,7 @@ if QT_AVAILABLE:
             right_outer.setSpacing(0)
             right_widget.setMinimumWidth(380)
 
-            right_splitter = QSplitter(Qt.Vertical, right_widget)
+            right_splitter = self._right_splitter = QSplitter(Qt.Vertical, right_widget)
             self.tabs = QTabWidget(self)
             self.tabs.setDocumentMode(True)
             self.editor_tab = EditorTab(self, self.tabs)
@@ -260,6 +260,9 @@ if QT_AVAILABLE:
             right_splitter.setStretchFactor(0, 3)
             right_splitter.setStretchFactor(1, 2)
             right_splitter.setSizes([560, 320])
+            self._right_sizes_before_collapse = None
+            self.image_list_panel.collapse_toggled.connect(self._on_list_collapse_toggled)
+            self.tabs.currentChanged.connect(lambda _index: self._sync_list_collapse())
             right_outer.addWidget(right_splitter)
             splitter.addWidget(right_widget)
             splitter.setSizes([980, 460])
@@ -271,7 +274,45 @@ if QT_AVAILABLE:
             area.setWidgetResizable(True)
             area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             area.setWidget(page)
-            return area
+            footer = getattr(page, "footer", None)
+            if footer is None:
+                return area
+            # o rodapé fica fora da rolagem: as ações principais estão sempre à vista
+            container = QWidget(self.tabs)
+            layout = QVBoxLayout(container)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(0)
+            layout.addWidget(area, 1)
+            layout.addWidget(footer)
+            return container
+
+        # ── Lista de imagens recolhível na aba Online ──────────────────────
+
+        SHORT_WINDOW_HEIGHT = 900
+
+        def _sync_list_collapse(self):
+            online = self.tabs.currentIndex() == 1
+            collapsed = self.app_config.get("online_list_collapsed")
+            if collapsed is None:
+                collapsed = self.height() < self.SHORT_WINDOW_HEIGHT
+            collapsed = online and collapsed
+            panel, splitter = self.image_list_panel, self._right_splitter
+            changed = collapsed != panel.is_collapsed
+            if changed and collapsed:
+                self._right_sizes_before_collapse = splitter.sizes()
+            panel.set_collapsible(online, collapsed)
+            if changed and not collapsed and self._right_sizes_before_collapse:
+                splitter.setSizes(self._right_sizes_before_collapse)
+
+        def _on_list_collapse_toggled(self, collapsed):
+            self.app_config.set("online_list_collapsed", collapsed)
+            self.app_config.save()
+            self._sync_list_collapse()
+
+        def resizeEvent(self, event):
+            super().resizeEvent(event)
+            if self.app_config.get("online_list_collapsed") is None and hasattr(self, "_right_splitter"):
+                self._sync_list_collapse()
 
         def _build_toolbar(self):
             from src.qt.icons import make_icon
