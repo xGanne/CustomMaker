@@ -14,7 +14,7 @@
 | D2 | Envio ao ImgChest sem atrito | 7–8 | Pequeno | Pronta (`c410147`, `96060eb`) |
 | D3 | Desempenho | 9–13 | Pequeno/Médio | Pronta (`821a5d9` a `400daca`) |
 | D4 | Canvas e aba Online | 14–16 | Médio | Pronta (`00d677f` a `cbbcd5b`) |
-| D5 | Acabamento | 17–20 | Pequeno | A fazer |
+| D5 | Acabamento | 17–20 | Pequeno | Pronta (`f3fe6ee` a `fca43f1`) |
 
 Esforço por item: **P** (mudança localizada), **M** (vários arquivos ou decisão de interface).
 
