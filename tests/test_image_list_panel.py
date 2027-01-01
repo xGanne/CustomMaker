@@ -1,7 +1,9 @@
 import importlib
 import os
 import tempfile
+import time
 import unittest
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -86,6 +88,51 @@ class TestImageListPanel(unittest.TestCase):
         tooltip = self._item(0).toolTip()
         self.assertIn("Pixels editados", tooltip)
         self.assertIn("Borda individual: Blue", tooltip)
+
+    # ── Miniaturas prontas são reaproveitadas ───────────────────────────
+
+    def _wait_idle(self):
+        end = time.monotonic() + 5
+        while self.panel._pending and time.monotonic() < end:
+            self.app.processEvents()
+            time.sleep(0.005)
+        self.assertFalse(self.panel._pending)
+
+    def _count_generated(self, action):
+        made = []
+        original = panel_module.ImageListPanel._generate_thumb
+        with patch.object(self.panel, "_generate_thumb", side_effect=lambda p: made.append(p) or original(p)):
+            action()
+            self._wait_idle()
+        return made
+
+    def _icon_color(self, row):
+        pixmap = self._item(row).icon().pixmap(60, 75)
+        return pixmap.toImage().pixelColor(pixmap.width() // 2, pixmap.height() // 2).name()
+
+    def test_adding_one_image_generates_one_thumbnail(self):
+        self._wait_idle()
+        new = os.path.join(self.tmp.name, "nova.png")
+        Image.new("RGBA", (20, 30), "red").save(new)
+        self.assertEqual(self._count_generated(lambda: self.panel.set_paths([*self.paths, new])), [new])
+        self.assertEqual([self._icon_color(i) for i in range(4)], ["#ffffff"] * 3 + ["#ff0000"])
+
+    def test_list_change_while_loading_does_not_start_over(self):
+        self.panel.set_paths([])
+        made = self._count_generated(lambda: (self.panel.set_paths(self.paths), self.panel.set_paths(self.paths[1:])))
+        self.assertEqual(len(made), len(set(made)))
+        self.assertEqual([self._icon_color(i) for i in range(2)], ["#ffffff"] * 2)
+
+    def test_changed_file_gets_a_new_thumbnail(self):
+        self._wait_idle()
+        Image.new("RGBA", (40, 50), "blue").save(self.paths[1])
+        self.assertEqual(self._count_generated(lambda: self.panel.set_paths(self.paths)), [self.paths[1]])
+        self.assertEqual(self._icon_color(1), "#0000ff")
+
+    def test_removed_images_leave_the_memory(self):
+        self._wait_idle()
+        self.panel.set_paths(self.paths[:1])
+        self.assertEqual(list(self.panel._thumbs), self.paths[:1])
 
 
 if __name__ == "__main__":
