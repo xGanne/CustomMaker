@@ -3,7 +3,7 @@ PYSIDE_IMPORT_ERROR = None
 
 try:
     from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRunnable, QSize, QStandardPaths, Qt, QThreadPool, QTimer, Signal, Slot
-    from PySide6.QtGui import QAction, QBrush, QColor, QFont, QGuiApplication, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QTransform
+    from PySide6.QtGui import QAction, QBrush, QColor, QFont, QGuiApplication, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QTextOption, QTransform
     from PySide6.QtWidgets import (
         QAbstractItemView,
         QApplication,

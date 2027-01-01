@@ -214,6 +214,8 @@ if QT_AVAILABLE:
             self.image_canvas.uncovered_changed.connect(self._on_uncovered_changed)
             self.image_canvas.image_set.connect(self._on_canvas_image_set)
             self.image_canvas.set_guides_pinned(bool(self.app_config.get("canvas_guides_pinned", False)))
+            self.image_canvas.set_view_scale(self.app_config.get("canvas_view_scale", "fit"))
+            self.image_canvas.view_scale_requested.connect(self.set_canvas_view_scale)
             left_layout.addWidget(self.image_canvas)
 
             self._image_counter_label = QLabel("")
@@ -231,7 +233,7 @@ if QT_AVAILABLE:
             right_outer.setSpacing(0)
             right_widget.setMinimumWidth(380)
 
-            right_splitter = QSplitter(Qt.Vertical, right_widget)
+            right_splitter = self._right_splitter = QSplitter(Qt.Vertical, right_widget)
             self.tabs = QTabWidget(self)
             self.tabs.setDocumentMode(True)
             self.editor_tab = EditorTab(self, self.tabs)
@@ -258,6 +260,9 @@ if QT_AVAILABLE:
             right_splitter.setStretchFactor(0, 3)
             right_splitter.setStretchFactor(1, 2)
             right_splitter.setSizes([560, 320])
+            self._right_sizes_before_collapse = None
+            self.image_list_panel.collapse_toggled.connect(self._on_list_collapse_toggled)
+            self.tabs.currentChanged.connect(lambda _index: self._sync_list_collapse())
             right_outer.addWidget(right_splitter)
             splitter.addWidget(right_widget)
             splitter.setSizes([980, 460])
@@ -269,7 +274,45 @@ if QT_AVAILABLE:
             area.setWidgetResizable(True)
             area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             area.setWidget(page)
-            return area
+            footer = getattr(page, "footer", None)
+            if footer is None:
+                return area
+            # o rodapé fica fora da rolagem: as ações principais estão sempre à vista
+            container = QWidget(self.tabs)
+            layout = QVBoxLayout(container)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(0)
+            layout.addWidget(area, 1)
+            layout.addWidget(footer)
+            return container
+
+        # ── Lista de imagens recolhível na aba Online ──────────────────────
+
+        SHORT_WINDOW_HEIGHT = 900
+
+        def _sync_list_collapse(self):
+            online = self.tabs.currentIndex() == 1
+            collapsed = self.app_config.get("online_list_collapsed")
+            if collapsed is None:
+                collapsed = self.height() < self.SHORT_WINDOW_HEIGHT
+            collapsed = online and collapsed
+            panel, splitter = self.image_list_panel, self._right_splitter
+            changed = collapsed != panel.is_collapsed
+            if changed and collapsed:
+                self._right_sizes_before_collapse = splitter.sizes()
+            panel.set_collapsible(online, collapsed)
+            if changed and not collapsed and self._right_sizes_before_collapse:
+                splitter.setSizes(self._right_sizes_before_collapse)
+
+        def _on_list_collapse_toggled(self, collapsed):
+            self.app_config.set("online_list_collapsed", collapsed)
+            self.app_config.save()
+            self._sync_list_collapse()
+
+        def resizeEvent(self, event):
+            super().resizeEvent(event)
+            if self.app_config.get("online_list_collapsed") is None and hasattr(self, "_right_splitter"):
+                self._sync_list_collapse()
 
         def _build_toolbar(self):
             from src.qt.icons import make_icon
@@ -623,6 +666,13 @@ if QT_AVAILABLE:
                     commands.append(Command(
                         f"preset.{preset}", f"Preset: {preset}",
                         lambda p=preset: self._apply_preset_by_name(p), "Preset",
+                    ))
+                from src.qt.widgets.image_canvas import VIEW_SCALES
+                for mode, label in VIEW_SCALES.items():
+                    commands.append(Command(
+                        f"view.scale.{mode}", f"Tamanho na tela: {label}",
+                        lambda m=mode: self.set_canvas_view_scale(m), "Visualizar",
+                        keywords=("ampliar", "aumentar", "custom", "escala"),
                     ))
                 for mode, label in (("auto_fit", "Auto fit"), ("intelligent", "Inteligente (rosto)")):
                     commands.append(Command(
@@ -1095,6 +1145,12 @@ if QT_AVAILABLE:
             self.app_config.save()
             self.show_status(f"Guias fixas: {'ligadas' if pinned else 'desligadas'} (G).")
 
+        def set_canvas_view_scale(self, mode):
+            """Tamanho da custom na tela (só a visualização), lembrado entre sessões."""
+            self.image_canvas.set_view_scale(mode)
+            self.app_config.set("canvas_view_scale", self.image_canvas.view_scale_mode)
+            self.app_config.save()
+
         def _on_uncovered_changed(self, uncovered):
             """Avisa uma vez por imagem que parte da custom ficaria transparente."""
             hinted = self.__dict__.setdefault("_uncovered_hinted", set())
@@ -1381,8 +1437,32 @@ if QT_AVAILABLE:
                 self.navigate_images(-1)
             elif event.key() == Qt.Key_Right and event.modifiers() == Qt.NoModifier:
                 self.navigate_images(1)
+            elif self._handle_framing_key(event):
+                pass
             else:
                 super().keyPressEvent(event)
+
+        _NUDGE_KEYS = {
+            Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, -1), Qt.Key_Down: (0, 1),
+        }
+
+        def _handle_framing_key(self, event):
+            """Shift+setas movem 1 px, Ctrl+Shift+setas 10 px; +/- dão zoom."""
+            modifiers = event.modifiers() & ~Qt.KeypadModifier
+            direction = self._NUDGE_KEYS.get(event.key())
+            if direction and modifiers in (Qt.ShiftModifier, Qt.ShiftModifier | Qt.ControlModifier):
+                step = 10 if modifiers & Qt.ControlModifier else 1
+                self.image_canvas.nudge(direction[0] * step, direction[1] * step, event.isAutoRepeat())
+                return True
+            # "+" costuma pedir Shift; "=" é a mesma tecla sem ele
+            if modifiers in (Qt.NoModifier, Qt.ShiftModifier):
+                if event.key() in (Qt.Key_Plus, Qt.Key_Equal):
+                    self.image_canvas.zoom_step(1, event.isAutoRepeat())
+                    return True
+                if event.key() == Qt.Key_Minus:
+                    self.image_canvas.zoom_step(-1, event.isAutoRepeat())
+                    return True
+            return False
 
         def keyReleaseEvent(self, event):
             if event.key() in (Qt.Key_QuoteLeft, Qt.Key_B) and not event.isAutoRepeat():

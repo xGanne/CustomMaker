@@ -847,6 +847,7 @@ class ImageLoaderMixin:
         if not was_pixel_edited and not currently_edited:
             # só o enquadramento muda: a imagem na tela continua a mesma
             self.editor_state.set_image_state(path, pos, size)
+            self.image_canvas.end_gesture()  # mover logo após desfazer é um passo novo
             self.image_canvas.set_image_state(pos, size)
             if hasattr(self, "refresh_list_indicators"):
                 self.refresh_list_indicators()

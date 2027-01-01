@@ -1,3 +1,4 @@
+import math
 import time
 
 from PIL import Image
@@ -20,13 +21,16 @@ if QT_AVAILABLE:
         QGraphicsScene,
         QGraphicsView,
         QLabel,
+        QMenu,
         QPainter,
         QPainterPath,
         QPen,
         QPixmap,
         QPointF,
+        QPushButton,
         QTimer,
         QTransform,
+        QTextOption,
         Qt,
         Signal,
     )
@@ -39,9 +43,15 @@ from src.qt.theme import tokens as _theme_tokens
 # M8: passo da roda — fino por padrão, rápido com Ctrl pressionado
 ZOOM_STEP_FINE = 1.05
 ZOOM_STEP_FAST = 1.2
-# distância (px de tela = px de cena: o zoom muda o item, não a vista) em que
-# a imagem arrastada gruda nas bordas/centro da custom
+# distância na tela em que a imagem arrastada gruda nas bordas/centro da custom
 SNAP_THRESHOLD_PX = 8
+
+# Tamanho da custom na tela. Muda só a vista: a cena, o enquadramento salvo e o
+# arquivo exportado são os mesmos. Não confundir com o zoom da imagem (roda).
+VIEW_SCALES = {"fit": "Ajustar", "1": "1×", "1.5": "1,5×", "2": "2×"}
+VIEW_FIT_MAX = 2.0  # acima disso a custom só ficaria borrada
+VIEW_FIT_MIN = 0.5
+VIEW_FIT_MARGIN_PX = 24
 
 
 def snap_offsets(image_rect, border_rect, threshold=SNAP_THRESHOLD_PX):
@@ -132,6 +142,7 @@ if QT_AVAILABLE:
         color_pick_cancelled = Signal()  # Esc no modo Pick Color
         zoom_changed = Signal(float)  # B4: emits zoom factor (1.0 = original size)
         uncovered_changed = Signal(bool)  # parte da custom ficaria transparente
+        view_scale_requested = Signal(str)  # escolha no botão "Tela" (chave de VIEW_SCALES)
         image_set = Signal()  # uma imagem nova foi posta no canvas (set_image)
 
         LOADING_SHOW_DELAY_MS = 150
@@ -142,7 +153,11 @@ if QT_AVAILABLE:
             self.setRenderHint(QPainter.SmoothPixmapTransform)
             self.setBackgroundBrush(QColor(_theme_tokens()["canvas_bg"]))
             self.setFrameShape(QGraphicsView.NoFrame)
-            self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
+            # a vista é sempre centrada na borda (_layout_view), sem rolagem
+            self.setTransformationAnchor(QGraphicsView.NoAnchor)
+            self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            self._view_scale_mode = "1"
 
             self.scene = QGraphicsScene(self)
             self.setScene(self.scene)
@@ -153,13 +168,18 @@ if QT_AVAILABLE:
             self.scene.addItem(self.border_item)
             # M3: orientação exibida enquanto nenhuma imagem está carregada
             self.empty_hint_item = self.scene.addText(
-                "Arraste uma pasta ou imagens aqui\n"
-                "Ctrl+O — abrir pasta   ·   Ctrl+V — colar imagem"
+                "Arraste uma pasta ou imagens aqui\n\nCtrl+O — abrir pasta\nCtrl+V — colar imagem"
             )
+            # o texto fica dentro da borda e não cresce com ela
+            self.empty_hint_item.setFlag(QGraphicsItem.ItemIgnoresTransformations, True)
+            centered = QTextOption(Qt.AlignHCenter)
+            centered.setWrapMode(QTextOption.WordWrap)
+            self.empty_hint_item.document().setDefaultTextOption(centered)
             self.empty_hint_item.setDefaultTextColor(QColor(_theme_tokens()["text_muted"]))
             self.empty_hint_item.setZValue(5)
             self.preview_item = QGraphicsPixmapItem()
             self.preview_item.setZValue(12)
+            self.preview_item.setTransformationMode(Qt.SmoothTransformation)
             self.preview_item.setVisible(False)
             self.scene.addItem(self.preview_item)
             # estilos de borda além do simples: a mesma imagem que o export desenha
@@ -167,13 +187,14 @@ if QT_AVAILABLE:
             self._border_style = DEFAULT_STYLE
             self.style_overlay_item = QGraphicsPixmapItem()
             self.style_overlay_item.setZValue(11)
+            self.style_overlay_item.setTransformationMode(Qt.SmoothTransformation)
             self.style_overlay_item.setAcceptedMouseButtons(Qt.NoButton)
             self.style_overlay_item.setVisible(False)
             self.scene.addItem(self.style_overlay_item)
             # guias (terços e centro) dentro da borda: visíveis ao arrastar ou fixas (G)
             self._guides_pinned = False
             self._guide_lines = {}
-            guide_pen = QPen(self._guide_color(), 1, Qt.DashLine)
+            guide_pen = self._guide_pen(self._guide_color(), 1, Qt.DashLine)
             for name in ("v1", "v2", "vc", "h1", "h2"):
                 line = QGraphicsLineItem()
                 line.setPen(guide_pen)
@@ -201,7 +222,7 @@ if QT_AVAILABLE:
             self._loupe = None  # lupa do Pick Color, criada no primeiro uso
             self._zoom_factor = 1.0  # B4
             self._natural_size = None  # M8: tamanho do original (referência do 100%)
-            self._last_wheel_time = 0.0  # F8: debounce do snapshot de undo
+            self._last_gesture = (None, 0.0)  # (nome, hora): ver _begin_gesture
             # C2: before/after toggle state
             self._before_after_active = False
             self._original_image = None
@@ -212,10 +233,24 @@ if QT_AVAILABLE:
             self._zoom_label.setObjectName("CanvasZoomLabel")
             self._zoom_label.setToolTip(
                 "Zoom da imagem em relação ao tamanho natural\n"
-                "Roda: ajuste fino · Ctrl+Roda: zoom rápido\n"
+                "Roda ou +/-: ajuste fino · Ctrl+Roda: zoom rápido\n"
+                "Shift+setas: mover 1 px · Ctrl+Shift+setas: 10 px\n"
                 "Ctrl+0: 100% · Alt+B: ajustar à borda"
             )
             self._zoom_label.setVisible(False)
+            # tamanho da custom na tela, no canto oposto ao do zoom da imagem
+            self._view_button = QPushButton(self.viewport())
+            self._view_button.setProperty("class", "secondary")
+            self._view_button.setProperty("hasMenu", "true")
+            self._view_button.setFocusPolicy(Qt.NoFocus)  # as setas continuam no canvas
+            self._view_button.setCursor(Qt.PointingHandCursor)
+            self._view_button.setToolTip(
+                "Tamanho da custom na tela\nSó a visualização: o arquivo exportado não muda"
+            )
+            view_menu = QMenu(self._view_button)
+            for mode, label in VIEW_SCALES.items():
+                view_menu.addAction(label, lambda m=mode: self.view_scale_requested.emit(m))
+            self._view_button.setMenu(view_menu)
             # M4: indicador de carregamento sobre a borda — só aparece se o
             # carregamento passar de LOADING_SHOW_DELAY_MS, para não piscar
             self._loading = False
@@ -231,6 +266,7 @@ if QT_AVAILABLE:
             self._loading_anim_timer.setInterval(300)
             self._loading_anim_timer.timeout.connect(self._advance_loading_dots)
             self._layout_border(initial=True)
+            self._layout_view()
 
         @property
         def border_pos(self):
@@ -255,12 +291,6 @@ if QT_AVAILABLE:
             self.preview_item.setPos(bx, by)
             self.style_overlay_item.setPos(bx, by)
             self._layout_guides()
-            if self.empty_hint_item is not None:
-                hint_rect = self.empty_hint_item.boundingRect()
-                self.empty_hint_item.setPos(
-                    (width - hint_rect.width()) / 2,
-                    by + BORDA_HEIGHT + 16,
-                )
             self.border_pos_changed.emit(self._border_pos)
 
             if not initial and self.image_item is not None:
@@ -269,6 +299,57 @@ if QT_AVAILABLE:
                 self.image_item.setPos(self.image_item.pos().x() + delta_x, self.image_item.pos().y() + delta_y)
                 self._emit_state_changed()
 
+        # ── Tamanho na tela ─────────────────────────────────────────────────
+
+        @property
+        def view_scale_mode(self):
+            return self._view_scale_mode
+
+        @property
+        def view_scale(self):
+            return self.transform().m11()
+
+        def set_view_scale(self, mode):
+            self._view_scale_mode = mode if mode in VIEW_SCALES else "fit"
+            self._layout_view()
+
+        def _layout_view(self):
+            """Aplica a escala da vista, com a borda no centro do canvas."""
+            viewport = self.viewport().rect()
+            if self._view_scale_mode == "fit":
+                scale = min(
+                    (viewport.width() - 2 * VIEW_FIT_MARGIN_PX) / BORDA_WIDTH,
+                    (viewport.height() - 2 * VIEW_FIT_MARGIN_PX) / BORDA_HEIGHT,
+                )
+                scale = max(VIEW_FIT_MIN, min(VIEW_FIT_MAX, scale))
+            else:
+                scale = float(self._view_scale_mode)
+            self.setTransform(QTransform.fromScale(scale, scale))
+            bx, by = self._border_pos
+            self.centerOn(bx + BORDA_WIDTH / 2, by + BORDA_HEIGHT / 2)
+            # a hachura mantém a mesma trama em qualquer escala
+            brush = self.uncovered_item.brush()
+            brush.setTransform(QTransform.fromScale(1 / scale, 1 / scale))
+            self.uncovered_item.setBrush(brush)
+            self._layout_hint(scale)
+            label = VIEW_SCALES[self._view_scale_mode]
+            self._view_button.setText(f"Tela: {label}")
+            self._view_button.adjustSize()
+            self._view_button.move(10, viewport.height() - self._view_button.height() - 10)
+            # centerOn rola o viewport, e a rolagem do Qt arrasta os filhos dele junto
+            self._position_zoom_label()
+            self._position_loading_label()
+
+        def _layout_hint(self, scale):
+            """Orientação de canvas vazio, centralizada dentro da borda."""
+            bx, by = self._border_pos
+            self.empty_hint_item.setTextWidth(max(120, (BORDA_WIDTH - 2 * BORDER_THICKNESS) * scale - 16))
+            rect = self.empty_hint_item.boundingRect()
+            self.empty_hint_item.setPos(
+                bx + BORDA_WIDTH / 2 - rect.width() / 2 / scale,
+                by + BORDA_HEIGHT / 2 - rect.height() / 2 / scale,
+            )
+
         # ── Guias, encaixe e área vazia ─────────────────────────────────────
 
         @staticmethod
@@ -276,6 +357,12 @@ if QT_AVAILABLE:
             color = QColor(_theme_tokens()["text_secondary"])
             color.setAlpha(120)
             return color
+
+        @staticmethod
+        def _guide_pen(color, width, style):
+            pen = QPen(color, width, style)
+            pen.setCosmetic(True)  # mesma espessura na tela em qualquer escala
+            return pen
 
         def _layout_guides(self):
             bx, by = self._border_pos
@@ -297,7 +384,7 @@ if QT_AVAILABLE:
 
         def _highlight_center_guide(self, active):
             color = QColor(_theme_tokens()["accent"]) if active else self._guide_color()
-            self._guide_lines["vc"].setPen(QPen(color, 2 if active else 1, Qt.SolidLine if active else Qt.DashLine))
+            self._guide_lines["vc"].setPen(self._guide_pen(color, 2 if active else 1, Qt.SolidLine if active else Qt.DashLine))
 
         @property
         def guides_pinned(self):
@@ -315,19 +402,23 @@ if QT_AVAILABLE:
                 self._highlight_center_guide(False)  # guias fixas: o destaque é só durante o arrasto
 
         def _snap_position(self, point):
-            """Posição proposta pelo arrasto → posição encaixada (Alt desliga)."""
+            """Posição proposta pelo arrasto → posição encaixada (Alt desliga).
+
+            Sempre em pixels inteiros da custom: ampliada, 1 px de tela é menos que
+            isso, e o canvas mostraria uma fração que o export não tem."""
             if self._current_size is None:
                 return point
             if QApplication.keyboardModifiers() & Qt.AltModifier:
                 self._highlight_center_guide(False)
-                return point
+                return QPointF(math.floor(point.x() + 0.5), math.floor(point.y() + 0.5))
             bx, by = self._border_pos
             dx, dy, centered = snap_offsets(
                 (point.x(), point.y(), self._current_size[0], self._current_size[1]),
                 (bx, by, BORDA_WIDTH, BORDA_HEIGHT),
+                threshold=SNAP_THRESHOLD_PX / self.view_scale,
             )
             self._highlight_center_guide(centered)
-            return QPointF(point.x() + dx, point.y() + dy)
+            return QPointF(math.floor(point.x() + dx + 0.5), math.floor(point.y() + dy + 0.5))
 
         def _update_uncovered(self):
             """Hachura a parte da borda que a imagem não cobre e avisa se mudou."""
@@ -354,8 +445,7 @@ if QT_AVAILABLE:
         def resizeEvent(self, event):
             super().resizeEvent(event)
             self._layout_border()
-            self._position_zoom_label()
-            self._position_loading_label()
+            self._layout_view()
 
         # ── M4: indicador de carregamento ──────────────────────────────────
 
@@ -421,7 +511,7 @@ if QT_AVAILABLE:
             if self.image_item is None or self._base_image is None:
                 self._zoom_label.setVisible(False)
                 return
-            self._zoom_label.setText(f"{int(round(self._zoom_factor * 100))}%")
+            self._zoom_label.setText(f"Imagem: {int(round(self._zoom_factor * 100))}%")
             self._position_zoom_label()
             self._zoom_label.setVisible(True)
 
@@ -437,6 +527,7 @@ if QT_AVAILABLE:
             self._base_pixmap = None
             self._current_size = None
             self._natural_size = None
+            self.end_gesture()  # a próxima imagem começa o próprio passo
             self._original_image = None
             self._before_after_active = False
             self._saved_edit_pos = None
@@ -714,19 +805,46 @@ if QT_AVAILABLE:
             self._show_guides(self._guides_pinned)
             self._update_uncovered()
 
+        # ── Ajuste fino: roda e teclado ─────────────────────────────────────
+
+        def _begin_gesture(self, name, repeating=False):
+            """Ticks da roda ou toques seguidos da mesma tecla são um passo só de
+            desfazer: novo passo se o último foi há mais de 0,5 s (`repeating`:
+            tecla mantida pressionada, cuja primeira repetição demora mais)."""
+            last_name, last_time = self._last_gesture
+            now = time.monotonic()
+            if name != last_name or (now - last_time > 0.5 and not repeating):
+                self.interaction_started.emit(name)
+            self._last_gesture = (name, now)
+
+        def end_gesture(self):
+            self._last_gesture = (None, 0.0)
+
+        def nudge(self, dx, dy, repeating=False):
+            """Move a imagem (dx, dy) pixels da custom."""
+            if self.image_item is None or self._current_size is None or self._before_after_active:
+                return
+            self._begin_gesture("Mover", repeating)
+            pos = self.image_item.pos()
+            self.set_image_state((int(pos.x()) + dx, int(pos.y()) + dy), self._current_size)
+
+        def zoom_step(self, direction, repeating=False):
+            """Zoom fino pelo teclado, em torno do centro da custom."""
+            if self.image_item is None or self._current_size is None or self._before_after_active:
+                return
+            self._begin_gesture("Zoom", repeating)
+            bx, by = self._border_pos
+            factor = ZOOM_STEP_FINE if direction > 0 else 1 / ZOOM_STEP_FINE
+            self.zoom_by(factor, anchor=(bx + BORDA_WIDTH / 2, by + BORDA_HEIGHT / 2))
+
         # ── B4: zoom via wheel ─────────────────────────────────────────────
 
         def wheelEvent(self, event):
             if self.image_item is None or self._base_image is None:
-                super().wheelEvent(event)
+                event.ignore()  # a vista não rola
                 return
 
-            # F8: uma sequência de ticks é um único gesto — só cria snapshot de
-            # undo se o último tick foi há mais de 0,5s
-            now = time.monotonic()
-            if now - self._last_wheel_time > 0.5:
-                self.interaction_started.emit("Zoom")
-            self._last_wheel_time = now
+            self._begin_gesture("Zoom")
             delta = event.angleDelta().y()
             if delta == 0:
                 event.accept()
@@ -770,8 +888,11 @@ if QT_AVAILABLE:
                 self.color_pick_cancelled.emit()
                 event.accept()
                 return
-            # deixa ←/→ subirem até a janela para navegar entre imagens (F3)
-            if event.key() in (Qt.Key_Left, Qt.Key_Right) and event.modifiers() == Qt.NoModifier:
+            # sobem até a janela: ←/→ navegam entre imagens (F3). Aqui o Qt usaria
+            # estas teclas para rolar a vista, que é sempre centrada na borda
+            if event.key() in (
+                Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_PageUp, Qt.Key_PageDown,
+            ):
                 event.ignore()
                 return
             super().keyPressEvent(event)

@@ -543,6 +543,88 @@ class TestListThumbnailsOnGuiThread(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+@unittest.skipUnless(QT_AVAILABLE, "PySide6 not installed")
+class TestOnlineTabLayout(unittest.TestCase):
+    """Ações principais sempre à vista e lista recolhível na aba Online."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = _app()
+
+    def setUp(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for patcher in (
+            patch("src.core.app_config.CONFIG_FILE", os.path.join(tmp, "config.json")),
+            patch("src.core.preset_manager.PRESETS_FILE", os.path.join(tmp, "presets.json")),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        from src.qt.theme import build_stylesheet
+        self.addCleanup(self.app.setStyleSheet, self.app.styleSheet())
+        self.app.setStyleSheet(build_stylesheet())
+        self.window = self._open(1366, 728)
+        self.panel = self.window.image_list_panel
+
+    def _open(self, width, height):
+        from src.core.app_config import AppConfig
+        from src.qt.main_window import QtMainWindow
+        window = QtMainWindow(AppConfig())
+        self.addCleanup(dispose_window, self.app, window)
+        window.resize(width, height)
+        window.show()
+        window.tabs.setCurrentIndex(1)
+        self.app.processEvents()
+        return window
+
+    def _visible_height(self, widget):
+        return widget.visibleRegion().boundingRect().height()
+
+    def test_actions_and_a_row_of_cards_fit_on_a_small_screen(self):
+        tab = self.window.online_tab
+        for post_id in (1, 2):
+            tab.selection_state.selected_posts_details[post_id] = {"id": post_id}
+        tab._on_selection_count_changed(2)  # com o resumo da seleção aberto
+        self.app.processEvents()
+        for button in (tab.generate_button, tab.import_button):
+            self.assertEqual(self._visible_height(button), button.height())
+        self.assertGreaterEqual(self._visible_height(tab.results_grid), tab.results_grid.gridSize().height())
+
+    def test_list_starts_collapsed_only_on_short_windows(self):
+        self.assertTrue(self.panel.is_collapsed)
+        self.assertFalse(self.panel.list_widget.isVisible())
+        self.window.resize(1440, 920)
+        self.app.processEvents()
+        self.assertFalse(self.panel.is_collapsed)
+        self.assertTrue(self.panel.list_widget.isVisible())
+
+    def test_choice_is_remembered_and_valid_only_in_this_tab(self):
+        self.panel.toggle_button.click()
+        self.assertFalse(self.panel.is_collapsed)
+        self.assertGreater(self._visible_height(self.panel.list_widget), 100)
+        from src.core.app_config import AppConfig
+        self.assertIs(AppConfig().get("online_list_collapsed"), False)
+        self.assertFalse(self._open(1366, 728).image_list_panel.is_collapsed)
+        self.panel.toggle_button.click()
+        self.window.tabs.setCurrentIndex(0)
+        self.app.processEvents()
+        self.assertFalse(self.panel.is_collapsed)
+        self.assertFalse(self.panel.toggle_button.isVisible())
+        self.assertGreater(self._visible_height(self.panel.list_widget), 100)
+        self.window.tabs.setCurrentIndex(1)
+        self.assertTrue(self.panel.is_collapsed)
+
+    def test_collapsing_gives_back_the_same_division(self):
+        self.window.tabs.setCurrentIndex(0)
+        self.app.processEvents()
+        before = self.window._right_splitter.sizes()
+        self.window.tabs.setCurrentIndex(1)
+        self.app.processEvents()
+        self.window.tabs.setCurrentIndex(0)
+        self.app.processEvents()
+        self.assertEqual(self.window._right_splitter.sizes(), before)
+
+
 class TestBatchResultOrder(unittest.TestCase):
     """F5: resultados do lote saem na ordem da lista, não na de conclusão."""
 

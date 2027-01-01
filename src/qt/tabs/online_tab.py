@@ -262,7 +262,6 @@ if QT_AVAILABLE:
             self.expand_button.setProperty("class", "secondary")
             self.expand_button.setToolTip("Abrir galeria em janela maior")
             self.expand_button.clicked.connect(self.open_expanded_gallery)
-            actions_row.addWidget(self.import_button, 1)
             actions_row.addWidget(self.download_button, 1)
             actions_row.addWidget(self.expand_button, 1)
 
@@ -271,7 +270,14 @@ if QT_AVAILABLE:
             result_layout.addSpacing(2)
             result_layout.addLayout(selection_row)
             result_layout.addLayout(actions_row)
-            result_layout.addWidget(self.generate_button)
+
+            # Ações principais: a janela põe este rodapé fora da área que rola
+            self.footer = QWidget(self)
+            footer_row = QHBoxLayout(self.footer)
+            footer_row.setContentsMargins(8, 6, 8, 6)
+            footer_row.setSpacing(6)
+            footer_row.addWidget(self.import_button, 1)
+            footer_row.addWidget(self.generate_button, 2)
 
             # A4: detail panel — below the grid, hidden until something is selected
             self.detail_panel = _PostDetailPanel(self)

@@ -12,6 +12,7 @@ if QT_AVAILABLE:
     from src.qt.compat import (
         QAbstractItemView,
         QColor,
+        QHBoxLayout,
         QIcon,
         QLabel,
         QListWidget,
@@ -20,6 +21,7 @@ if QT_AVAILABLE:
         QPainter,
         QPen,
         QPixmap,
+        QPushButton,
         QSize,
         QStyledItemDelegate,
         QVBoxLayout,
@@ -90,6 +92,7 @@ if QT_AVAILABLE:
         remove_requested = Signal(list)  # M9: índices a remover (uma ou várias)
         toggle_individual_requested = Signal(int)
         clear_individual_requested = Signal()
+        collapse_toggled = Signal(bool)  # clique em Ocultar/Mostrar
         order_changed = Signal(list)  # C1: emitted after drag-reorder
 
         def __init__(self, parent=None):
@@ -116,8 +119,18 @@ if QT_AVAILABLE:
             self.list_widget.currentRowChanged.connect(self.selection_changed.emit)
             self.list_widget.customContextMenuRequested.connect(self._show_context_menu)
             self.list_widget.delete_pressed.connect(self._remove_selected)
-            layout.addWidget(self.title)
+            # só na aba Online: a grade de resultados precisa da altura da lista
+            self._collapsed = False
+            self.toggle_button = QPushButton(self)
+            self.toggle_button.setProperty("class", "secondary")
+            self.toggle_button.setFocusPolicy(Qt.NoFocus)
+            self.toggle_button.clicked.connect(lambda: self.collapse_toggled.emit(not self._collapsed))
+            header = QHBoxLayout()
+            header.addWidget(self.title, 1)
+            header.addWidget(self.toggle_button)
+            layout.addLayout(header)
             layout.addWidget(self.list_widget)
+            self.set_collapsible(False)
 
             self._paths = []
             self._border_badges = {}  # path -> (nome da borda, hex)
@@ -132,6 +145,18 @@ if QT_AVAILABLE:
             # as threads de miniatura emitem numa ponte que sobrevive ao painel
             self._thumbnail_signal = WorkerSignal()
             self._thumbnail_signal.ready.connect(self._on_thumbnail_ready)
+
+        @property
+        def is_collapsed(self):
+            return self._collapsed
+
+        def set_collapsible(self, collapsible, collapsed=False):
+            """Recolhida, sobra só a linha do título, com a contagem."""
+            self._collapsed = bool(collapsible and collapsed)
+            self.toggle_button.setVisible(bool(collapsible))
+            self.toggle_button.setText("Mostrar" if self._collapsed else "Ocultar")
+            self.list_widget.setVisible(not self._collapsed)
+            self.setMaximumHeight(self.sizeHint().height() if self._collapsed else 16777215)
 
         def set_paths(self, paths, edited_set=None, adjusted_set=None):
             self._paths = list(paths)
