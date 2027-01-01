@@ -40,6 +40,8 @@ from PySide6.QtWidgets import (  # noqa: E402
     QAbstractButton, QApplication, QComboBox, QLineEdit, QScrollArea, QTabWidget,
 )
 
+from shiboken6 import isValid  # noqa: E402
+
 from src.controllers.batch_controller import BatchController  # noqa: E402
 from src.core.app_config import AppConfig  # noqa: E402
 from src.qt.app import install_qt_translations  # noqa: E402
@@ -85,7 +87,8 @@ class Roteiro:
         return self.app.activeModalWidget() or (abertos[-1] if abertos else self.janela)
 
     def achar(self, tipo, testa, descricao, indice=0):
-        achados = [w for w in self.topo().findChildren(tipo) if w.isVisible() and testa(w)]
+        # isValid: o PySide às vezes ainda lista um botão de um diálogo que já fechou
+        achados = [w for w in self.topo().findChildren(tipo) if isValid(w) and w.isVisible() and testa(w)]
         if len(achados) <= indice:
             raise LookupError(f"não achei {descricao} em '{self.topo().windowTitle()}'")
         return achados[indice]
@@ -122,6 +125,12 @@ class Roteiro:
         elif acao == "preencher":
             self.achar(QLineEdit, lambda e: combina(valor["campo"], e.placeholderText()),
                        f"o campo {valor['campo']}").setText(valor["valor"])
+        elif acao == "imgchest":
+            def enviar(arquivos, *_args, **_kwargs):
+                ok = arquivos[:max(0, len(arquivos) - valor)]
+                return ([f"https://cdn.imgchest.com/files/exemplo{i:04d}.png" for i in range(len(ok))],
+                        [f"{a['filename']}: sem conexão com o ImgChest" for a in arquivos[len(ok):]])
+            w.uploader.api_token, w.uploader.upload_images = "exemplo", enviar
         elif acao == "tamanho":
             w.resize(*valor)
         elif acao == "rolar":
@@ -184,6 +193,7 @@ def main():
     set_active_theme(config.get("ui_theme_variant"))
     app.setStyleSheet(build_stylesheet())
     janela = QtMainWindow(config)
+    janela.uploader.api_token = None  # o .env do projeto é carregado ao importar o app
     cliente = janela.online_tab.client
     cliente.search_posts = posts
     cliente.download_image = lambda url, *_a, **_k: Path(url).read_bytes()

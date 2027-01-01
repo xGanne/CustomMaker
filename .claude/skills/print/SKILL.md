@@ -57,6 +57,7 @@ Textos entre barras são expressão regular (`"/^Gerar/"`); sem barras, texto ex
 | `clicar` (texto ou tooltip do botão) | `{"clicar": "Aplicar a Todas"}` |
 | `escolher` (seletor que tem a opção) | `{"escolher": "Brown"}` |
 | `preencher` (pelo texto de exemplo) | `{"preencher": {"campo": "Nome do preset", "valor": "Teste"}}` |
+| `imgchest` (simula o envio, com quantas falhas) | `{"imgchest": 1}` |
 | `tamanho`, `rolar`, `tecla`, `esperar` (ms) | `{"rolar": "fim"}`, `{"tecla": "Esc"}` |
 
 Com um diálogo aberto, os passos e o print valem para ele. `"alvo": "janela"` no print força a janela
