@@ -342,8 +342,9 @@ if QT_AVAILABLE:
         def close(self):
             if self._active_search_task_id and self.main_window.task_runner.is_running(self._active_search_task_id):
                 self.main_window.task_runner.cancel(self._active_search_task_id)
-            if self._expanded_dialog is not None:
-                self._expanded_dialog.close()
+            dialog, self._expanded_dialog = self._expanded_dialog, None
+            if dialog is not None:
+                dialog.close()
             for viewer in list(self._image_viewers):
                 try:
                     viewer.close()
@@ -694,9 +695,17 @@ if QT_AVAILABLE:
             n = count or len(posts)
             self.summary_label.setText(f"{n} selecionado(s)")
 
-        def _handle_expanded_selection_changed(self, count):
-            self.results_grid.display_posts(self._posts_with_selected_thumbnails(self.posts))
-            self._update_selection_summary(count)
+        def _handle_expanded_selection_changed(self, _count):
+            self.results_grid.refresh_selection()
+
+        def _on_expanded_gallery_closed(self):
+            """Recria a grade só se a galeria deixou marcados posts que ela não
+            mostra (de outra página), ou desmarcou algum desses."""
+            if self._expanded_dialog is None or self._is_searching():
+                return  # aba fechando, ou a busca em andamento já vai refazer a grade
+            expected = self._posts_with_selected_thumbnails(self.posts)
+            if {p.get("id") for p in expected} != {p.get("id") for p in self.results_grid.posts}:
+                self.results_grid.display_posts(expected)
 
         @staticmethod
         def _not_an_image_message(post):
@@ -1104,6 +1113,7 @@ if QT_AVAILABLE:
             dialog.grid.image_open_requested.connect(self.open_image_viewer)
             dialog.grid.image_import_requested.connect(self._import_single_post)
             dialog.grid.selection_count_changed.connect(self._handle_expanded_selection_changed)
+            dialog.finished.connect(lambda _result: self._on_expanded_gallery_closed())
             dialog.destroyed.connect(lambda *_args: setattr(self, "_expanded_dialog", None))
             dialog.showMaximized()
             dialog.show()

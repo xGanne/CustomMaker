@@ -119,6 +119,36 @@ class TestOnlineTabSearch(unittest.TestCase):
         self.assertTrue(self._wait_until(lambda: not self.tab._is_searching()))
         self.app.processEvents()
 
+    def _open_gallery(self):
+        self.pages[1] = _posts(20)
+        self._search_and_wait()
+        self.tab.open_expanded_gallery()
+        self.addCleanup(self.tab._expanded_dialog.deleteLater)
+        return self.tab._expanded_dialog
+
+    def test_gallery_clicks_do_not_rebuild_the_main_grid(self):
+        from unittest.mock import patch
+        gallery = self._open_gallery()
+        grid = self.tab.results_grid
+        with patch.object(grid, "display_posts", wraps=grid.display_posts) as rebuild:
+            gallery.grid.item(3).setSelected(True)
+            gallery.grid.item(5).setSelected(True)
+            gallery.grid.item(3).setSelected(False)
+            self.assertEqual([i.data(0x0100)["id"] for i in grid.selectedItems()], [6])
+            self.assertIn("1 selecionado", self.tab.summary_label.text())
+            gallery.close()
+            rebuild.assert_not_called()  # mesmos posts: nada a refazer
+
+    def test_closing_the_gallery_shows_what_was_picked_on_another_page(self):
+        gallery = self._open_gallery()
+        gallery.grid.display_posts(_posts(20, start=100))  # outra página da galeria
+        gallery.grid.item(0).setSelected(True)
+        self.assertEqual(self.tab.results_grid.count(), 20)
+        gallery.close()
+        grid = self.tab.results_grid
+        self.assertEqual(grid.count(), 21)
+        self.assertEqual([i.data(0x0100)["id"] for i in grid.selectedItems()], [100])
+
     def test_search_button_turns_into_cancel_while_searching(self):
         self.pages[1] = _posts(20)
         self.gate = threading.Event()
